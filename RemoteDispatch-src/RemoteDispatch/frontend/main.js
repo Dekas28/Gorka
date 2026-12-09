@@ -2297,6 +2297,7 @@ const svgPixelsPerMeter = carWidthPx / 3;
 
 const allCarData = new Map();
 const carMarkers = new Map();
+const carHtmlCache = new Map();
 // car highlighted on the map after being clicked/followed
 let selectedCarId = null;
 // selected locos for zoom-based scaling
@@ -2423,7 +2424,17 @@ function updateCarMarker(carId) {
 	const carData = allCarData.get(carId);
 	marker.setBounds(getCarOverlayBounds(carId, carData));
 	marker.setRotationAngle(carData.rotation - 90);
-	marker.getElement().innerHTML = createCarShape(carId, carData) + createCarLabel(carId, carData);
+
+	// Replacing innerHTML on every position update removes the element the
+	// pointer is currently over. Moving cars then swallow every other click
+	// (especially in handbrake mode). Only rebuild the SVG when the rendered
+	// content actually changed; position/rotation are updated above.
+	const html = createCarShape(carId, carData) + createCarLabel(carId, carData);
+	const element = marker.getElement();
+	if (carHtmlCache.get(carId) !== html || element.childElementCount === 0) {
+		element.innerHTML = html;
+		carHtmlCache.set(carId, html);
+	}
 	updateCarColor(carId);
 }
 
@@ -2496,6 +2507,7 @@ function removeCar(carId) {
 		marker.remove();
 		carMarkers.delete(carId);
 	}
+	carHtmlCache.delete(carId);
 	allCarData.delete(carId);
 }
 
