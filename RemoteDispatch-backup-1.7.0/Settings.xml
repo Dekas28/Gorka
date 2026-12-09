@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Settings xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <serverPort>7245</serverPort>
+  <serverPassword />
+  <permissions>
+    <permissions>
+      <PlayerPermissions>
+        <name>Dek</name>
+        <canToggleJunctions>true</canToggleJunctions>
+        <canControlLocomotives>true</canControlLocomotives>
+        <canSeePlayerBlips>true</canSeePlayerBlips>
+        <canSeeLocomotives>true</canSeeLocomotives>
+        <canControlSignals>false</canControlSignals>
+      </PlayerPermissions>
+    </permissions>
+    <defaultPermissions>
+      <name>Default</name>
+      <canToggleJunctions>true</canToggleJunctions>
+      <canControlLocomotives>true</canControlLocomotives>
+      <canSeePlayerBlips>true</canSeePlayerBlips>
+      <canSeeLocomotives>true</canSeeLocomotives>
+      <canControlSignals>false</canControlSignals>
+    </defaultPermissions>
+  </permissions>
+  <featureFlags>
+    <enableSignals>false</enableSignals>
+  </featureFlags>
+  <showUndiscoveredLocomotives>false</showUndiscoveredLocomotives>
+  <enableLogging>false</enableLogging>
+</Settings>
