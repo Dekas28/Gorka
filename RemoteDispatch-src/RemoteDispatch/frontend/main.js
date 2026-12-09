@@ -1263,6 +1263,16 @@ fetch(new URL('/stations', location))
 let trainInfoRequestId = 0;
 
 function setTrainInfoMode(enabled) {
+	if (enabled) {
+		if (routeShiftMode) {
+			setRouteShiftMode(false);
+			clearRouteSelection();
+			hideRouteBanner();
+		}
+		if (handbrakeMode)
+			toggleHandbrakeMode();
+	}
+
 	trainInfoMode = enabled;
 
 	const button = document.getElementById('trainInfoCalculateButton');
@@ -1365,7 +1375,17 @@ if (trainInfoCalculateButton !== null)
 	trainInfoCalculateButton.addEventListener('click', toggleTrainInfoMode);
 
 sidebar.on('content', e => {
-	if (e.id !== 'trainInfoTab' && trainInfoMode)
+	if (e.id === 'trainInfoTab') {
+		if (routeShiftMode) {
+			setRouteShiftMode(false);
+			clearRouteSelection();
+			hideRouteBanner();
+		}
+		if (handbrakeMode)
+			toggleHandbrakeMode();
+		return;
+	}
+	if (trainInfoMode)
 		setTrainInfoMode(false);
 });
 sidebar.on('closing', () => {
@@ -1434,6 +1454,8 @@ function toggleRouteShiftMode() {
 	const enabled = !routeShiftMode;
 	if (enabled && handbrakeMode)
 		toggleHandbrakeMode();
+	if (enabled && trainInfoMode)
+		setTrainInfoMode(false);
 	setRouteShiftMode(enabled);
 	if (enabled) {
 		showRouteBanner(
@@ -1450,6 +1472,8 @@ function toggleHandbrakeMode() {
 	handbrakeMode = !handbrakeMode;
 	if (handbrakeMode && routeShiftMode)
 		setRouteShiftMode(false);
+	if (handbrakeMode && trainInfoMode)
+		setTrainInfoMode(false);
 	if (handbrakeTab !== null)
 		handbrakeTab.classList.toggle('handbrakeActive', handbrakeMode);
 	updateRouteCursor();
@@ -1576,7 +1600,19 @@ function findTrackAt(latlng) {
 	let bestTrackId = null;
 	let bestDistanceSq = maxDistance * maxDistance;
 
+	// Junction branches are the short switch segments drawn as the solid and
+	// dashed lines. They must not be selectable as route endpoints; clicking
+	// the junction icon itself still toggles the switch.
+	const junctionBranchTrackIds = new Set();
+	junctionsById.forEach(junction => {
+		if (junction.branches)
+			junction.branches.forEach(trackId => junctionBranchTrackIds.add(trackId));
+	});
+
 	trackCoordinates.forEach((coords, trackId) => {
+		if (junctionBranchTrackIds.has(trackId))
+			return;
+
 		for (let i = 0; i < coords.length - 1; i++) {
 			const distanceSq = pointSegmentDistanceSq(
 				latlng.lat, latlng.lng,
@@ -2411,6 +2447,7 @@ function createNewCar(carId, carData) {
 		.addEventListener('click', e => {
 			if (trainInfoMode) {
 				calculateTrainInfo(carId);
+				setTrainInfoMode(false);
 				return;
 			}
 
