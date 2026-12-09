@@ -303,6 +303,23 @@ namespace DvMod.RemoteDispatch
 			nodes.Reverse();
 			changes.Reverse();
 
+			// A route that crosses the same switch twice is a U-turn through a
+			// dead-end ladder (for example A1LP -> A2LP on adjacent sidings).
+			// Such a move needs a reversal and must not be set as a route.
+			var junctionCrossings = new Dictionary<Junction, int>();
+			foreach (var change in changes)
+			{
+				if (change.Junction == null)
+					continue;
+				junctionCrossings.TryGetValue(change.Junction, out int crossings);
+				junctionCrossings[change.Junction] = crossings + 1;
+			}
+			if (junctionCrossings.Any(pair => pair.Value > 1))
+			{
+				Main.Log($"Route {TrackId(from)} -> {TrackId(to)} rejected: the same junction is crossed more than once");
+				return null;
+			}
+
 			var route = new Route { Length = distances[goal.Value], VisitedNodes = visited };
 			string? lastTrackId = null;
 			foreach (var node in nodes)
