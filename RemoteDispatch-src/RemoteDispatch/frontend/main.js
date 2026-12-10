@@ -564,11 +564,11 @@ function createTrackLabels(trackId, coords) {
 	if (!coords || coords.length < 2)
 		return;
 
-	// Put one label near each end of the track. The usual offset is 5 m;
+	// Put one label near each end of the track. The usual offset is 10 m;
 	// on very short tracks it is reduced so the two labels do not collapse
 	// into the same point.
 	const totalLength = polylineLength(coords);
-	const offset = Math.min(metersToDegrees * 5, totalLength * 0.35);
+	const offset = Math.min(metersToDegrees * 10, totalLength * 0.35);
 	const start = pointAtDistanceFromStart(coords, offset);
 	const end = pointAtDistanceFromEnd(coords, offset);
 
