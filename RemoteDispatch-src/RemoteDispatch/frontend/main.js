@@ -517,29 +517,63 @@ function pointLerp(p1, p2, a) {
 	];
 }
 
-function createLocation(start, end, mid, a) {
-	return [
-		(end[0] - start[0]) * a + mid[0],
-		(end[1] - start[1]) * a + mid[1]
-	];
+function trackAngle(start, end) {
+	return ((Math.atan2(end[0] - start[0], end[1] - start[1]) * 180 / Math.PI) + 270) % 180 - 90;
+}
+
+function polylineLength(coords) {
+	let length = 0;
+	for (let i = 0; i < coords.length - 1; i++)
+		length += pointDistance(coords[i], coords[i + 1]);
+	return length;
+}
+
+function pointAtDistanceFromStart(coords, distance) {
+	let remaining = distance;
+	for (let i = 0; i < coords.length - 1; i++) {
+		const segmentLength = pointDistance(coords[i], coords[i + 1]);
+		if (remaining <= segmentLength || i === coords.length - 2) {
+			const t = segmentLength > 0 ? Math.max(0, Math.min(1, remaining / segmentLength)) : 0;
+			return {
+				point: pointLerp(coords[i], coords[i + 1], t),
+				angle: trackAngle(coords[i], coords[i + 1])
+			};
+		}
+		remaining -= segmentLength;
+	}
+	return { point: coords[0], angle: trackAngle(coords[0], coords[1] || coords[0]) };
+}
+
+function pointAtDistanceFromEnd(coords, distance) {
+	let remaining = distance;
+	for (let i = coords.length - 1; i > 0; i--) {
+		const segmentLength = pointDistance(coords[i], coords[i - 1]);
+		if (remaining <= segmentLength || i === 1) {
+			const t = segmentLength > 0 ? Math.max(0, Math.min(1, remaining / segmentLength)) : 0;
+			return {
+				point: pointLerp(coords[i], coords[i - 1], t),
+				angle: trackAngle(coords[i], coords[i - 1])
+			};
+		}
+		remaining -= segmentLength;
+	}
+	return { point: coords[coords.length - 1], angle: trackAngle(coords[coords.length - 1], coords[coords.length - 2] || coords[coords.length - 1]) };
 }
 
 function createTrackLabels(trackId, coords) {
-	const length = pointDistance(coords[0], coords[coords.length - 1]);
-	const midIndex = Math.floor(coords.length / 2);
-	const beforeMid = (midIndex % 2 == 1) ? coords[midIndex] : coords[midIndex - 1];
-	const mid = (midIndex % 2 == 1) ? coords[midIndex] : pointLerp(coords[midIndex - 1], coords[midIndex], 0.5);
-	const afterMid = (midIndex % 2 == 1) ? coords[midIndex + 1] : coords[midIndex];
-	const midGap = pointDistance(beforeMid, afterMid);
+	if (!coords || coords.length < 2)
+		return;
 
-	const angle = ((Math.atan2(afterMid[0] - beforeMid[0], afterMid[1] - beforeMid[1]) * 180 / Math.PI) + 270) % 180 - 90;
+	// Put one label near each end of the track. The usual offset is 5 m;
+	// on very short tracks it is reduced so the two labels do not collapse
+	// into the same point.
+	const totalLength = polylineLength(coords);
+	const offset = Math.min(metersToDegrees * 5, totalLength * 0.35);
+	const start = pointAtDistanceFromStart(coords, offset);
+	const end = pointAtDistanceFromEnd(coords, offset);
 
-	if (coords.length > 5) {
-		createTrackLabel(trackId, createLocation(beforeMid, afterMid, mid, length / midGap * 0.3), angle);
-		createTrackLabel(trackId, createLocation(beforeMid, afterMid, mid, length / midGap * -0.3), angle);
-	} else {
-		createTrackLabel(trackId, mid, angle);
-	}
+	createTrackLabel(trackId, start.point, start.angle);
+	createTrackLabel(trackId, end.point, end.angle);
 }
 
 const tracksReady = fetch(new URL('/track', location))
