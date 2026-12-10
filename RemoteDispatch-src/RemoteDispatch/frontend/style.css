@@ -321,7 +321,8 @@ body {
 	border-left: 4px solid #ef4444;
 }
 
-#carSpeedTooltip {
+#carSpeedTooltip,
+#trackHoverTooltip {
 	position: fixed;
 	display: none;
 	z-index: 3000;

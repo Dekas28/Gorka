@@ -564,11 +564,11 @@ function createTrackLabels(trackId, coords) {
 	if (!coords || coords.length < 2)
 		return;
 
-	// Put one label near each end of the track. The usual offset is 15 m;
+	// Put one label near each end of the track. The usual offset is 20 m;
 	// on very short tracks it is reduced so the two labels do not collapse
 	// into the same point.
 	const totalLength = polylineLength(coords);
-	const offset = Math.min(metersToDegrees * 15, totalLength * 0.35);
+	const offset = Math.min(metersToDegrees * 20, totalLength * 0.35);
 	const start = pointAtDistanceFromStart(coords, offset);
 	const end = pointAtDistanceFromEnd(coords, offset);
 
@@ -599,6 +599,15 @@ const tracksReady = fetch(new URL('/track', location))
 var junctionDisplayNames = new Map();
 
 const junctionsById = new Map();
+const junctionBranchTrackIds = new Set();
+
+function rebuildJunctionBranchTrackIds() {
+	junctionBranchTrackIds.clear();
+	junctionsById.forEach(junction => {
+		if (junction.branches)
+			junction.branches.forEach(trackId => junctionBranchTrackIds.add(trackId));
+	});
+}
 
 function addJunction(data) {
 	let entry = junctionsById.get(data.jid);
@@ -622,7 +631,10 @@ function addJunction(data) {
 const junctionsReady = tracksReady
 	.then(_ => fetch(new URL('/junction', location)))
 	.then(resp => resp.json())
-	.then(allJunctionData => allJunctionData.forEach(addJunction));
+	.then(allJunctionData => {
+		allJunctionData.forEach(addJunction);
+		rebuildJunctionBranchTrackIds();
+	});
 
 function toggleJunction(jid) {
 	const url = new URL('/junction/toggle', location);
@@ -757,6 +769,7 @@ function requestJunctionRefresh() {
 						junctionDisplayNames.delete(jid);
 					}
 				}
+				rebuildJunctionBranchTrackIds();
 			})
 			.catch(err => console.warn('Failed to refresh junction data', err));
 	}, 500);
@@ -1451,6 +1464,8 @@ function setRouteShiftMode(enabled) {
 	routeShiftMode = enabled;
 	if (routeShiftTab !== null)
 		routeShiftTab.classList.toggle('routeShiftActive', enabled);
+	if (!enabled)
+		hideTrackHoverTooltip();
 	updateRouteCursor();
 }
 
@@ -1467,6 +1482,7 @@ document.addEventListener('keydown', e => {
 document.addEventListener('keyup', e => {
 	if (e.key === 'Shift') {
 		routeShiftKeyDown = false;
+		hideTrackHoverTooltip();
 		updateRouteCursor();
 	} else if (e.key === 'Control') {
 		handbrakeKeyDown = false;
@@ -1479,6 +1495,7 @@ window.addEventListener('blur', () => {
 	if (routeShiftKeyDown || handbrakeKeyDown) {
 		routeShiftKeyDown = false;
 		handbrakeKeyDown = false;
+		hideTrackHoverTooltip();
 		updateRouteCursor();
 		hideCarSpeedTooltip();
 	}
@@ -1562,6 +1579,65 @@ function updateCarSpeedTooltip(carId, e) {
 	carSpeedTooltip.style.display = 'block';
 }
 
+const trackHoverTooltip = document.getElementById('trackHoverTooltip');
+let trackHoverRaf = null;
+let trackHoverEvent = null;
+
+function hideTrackHoverTooltip() {
+	if (trackHoverRaf !== null) {
+		cancelAnimationFrame(trackHoverRaf);
+		trackHoverRaf = null;
+	}
+	trackHoverEvent = null;
+	if (trackHoverTooltip !== null)
+		trackHoverTooltip.style.display = 'none';
+}
+
+function trackDisplayName(trackId) {
+	const dash = trackId.indexOf('-');
+	return dash >= 0 ? trackId.slice(dash + 1) : trackId;
+}
+
+function updateTrackHoverTooltip() {
+	if (trackHoverEvent === null)
+		return;
+	const event = trackHoverEvent;
+	const originalEvent = event.originalEvent;
+	const trackId = findTrackAt(event.latlng);
+	if (trackId === null) {
+		if (trackHoverTooltip !== null)
+			trackHoverTooltip.style.display = 'none';
+		return;
+	}
+	if (trackHoverTooltip === null)
+		return;
+	trackHoverTooltip.textContent = trackDisplayName(trackId);
+	if (originalEvent) {
+		trackHoverTooltip.style.left = `${originalEvent.clientX + 14}px`;
+		trackHoverTooltip.style.top = `${originalEvent.clientY + 14}px`;
+	}
+	trackHoverTooltip.style.display = 'block';
+}
+
+function queueTrackHover(event) {
+	const originalEvent = event.originalEvent;
+	const active = routeShiftMode || routeShiftKeyDown || (originalEvent && originalEvent.shiftKey);
+	if (!active) {
+		hideTrackHoverTooltip();
+		return;
+	}
+	trackHoverEvent = event;
+	if (trackHoverRaf !== null)
+		return;
+	trackHoverRaf = requestAnimationFrame(() => {
+		trackHoverRaf = null;
+		updateTrackHoverTooltip();
+	});
+}
+
+map.on('mousemove', queueTrackHover);
+map.on('mouseout', () => hideTrackHoverTooltip());
+
 function toggleCarHandbrake(carId) {
 	const carData = allCarData.get(carId);
 	if (!carData || !carData.guid) {
@@ -1637,12 +1713,6 @@ function findTrackAt(latlng) {
 	// Junction branches are the short switch segments drawn as the solid and
 	// dashed lines. They must not be selectable as route endpoints; clicking
 	// the junction icon itself still toggles the switch.
-	const junctionBranchTrackIds = new Set();
-	junctionsById.forEach(junction => {
-		if (junction.branches)
-			junction.branches.forEach(trackId => junctionBranchTrackIds.add(trackId));
-	});
-
 	trackCoordinates.forEach((coords, trackId) => {
 		if (junctionBranchTrackIds.has(trackId))
 			return;
