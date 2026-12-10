@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Gorka/Gorka.csproj" />
+  <Project Path="Gorka.Signals/Gorka.Signals.csproj" Id="96331027-9539-4bb8-8282-c58dc1c72825" />
+</Solution>

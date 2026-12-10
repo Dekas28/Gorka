@@ -1,0 +1,11 @@
+{
+  "Id": "Gorka",
+  "DisplayName": "Gorka",
+  "Author": "Zeibach and Dom Routley; Gorka fork",
+  "Version": "0.1.0",
+  "AssemblyName": "Gorka.dll",
+  "EntryMethod": "DvMod.Gorka.Main.Load",
+  "LoadAfter": [ "PersistentJobsMod" ],
+  "ManagerVersion": "0.27.3",
+  "MultiplayerCompatibility": "Host"
+}
