@@ -868,6 +868,12 @@ sidebar.addPanel({
 		<div id="humpExtraSection" class="humpOperationsSection">
 			<button id="humpExtraToggle" type="button" class="humpAssignmentsToggle">Расформирование (доп) ▾</button>
 			<div id="humpExtraBody" class="humpOperationsBody" style="display:none">
+				<div id="humpExtraHint" class="humpExtraHint">
+					Дополнительное расформирование работает только в маршрутном режиме.
+					Таблица разметки и назначения вагонов здесь не применяются — они
+					используются только в основном расформировании. Выберите путь начала,
+					пути окончания и назначьте путь каждому отцепу вручную.
+				</div>
 				<div class="humpSection">
 					<button id="humpExtraPickStartButton" type="button" class="humpActionButton">Расформирование с пути</button>
 					<div id="humpExtraStartTrack" class="humpTrackValue">—</div>

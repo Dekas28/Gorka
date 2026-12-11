@@ -687,7 +687,20 @@ body {
 #humpTable,
 #humpExtraTable {
 	width: 100%;
+	table-layout: fixed;
 	border-collapse: collapse;
+}
+#humpTable th:nth-child(1),
+#humpExtraTable th:nth-child(1) {
+	width: 35%;
+}
+#humpTable th:nth-child(2),
+#humpExtraTable th:nth-child(2) {
+	width: 55%;
+}
+#humpTable th:nth-child(3),
+#humpExtraTable th:nth-child(3) {
+	width: 10%;
 }
 #humpTable th,
 #humpTable td,
@@ -728,9 +741,15 @@ body {
 	opacity: 0.3;
 	cursor: default;
 }
-#humpAddRow {
+#humpAddRow,
+#humpExtraAddRow {
 	display: flex;
 	gap: 4px;
+}
+#humpAddRow .humpSmallButton,
+#humpExtraAddRow .humpSmallButton {
+	flex: 1 1 0;
+	min-width: 0;
 }
 .humpSmallButton {
 	flex: 1 1 auto;
@@ -932,6 +951,12 @@ body {
 	display: flex;
 	flex-direction: column;
 	gap: 4px;
+}
+.humpExtraHint {
+	margin: 2px 0 4px;
+	font-size: 11px;
+	line-height: 1.35;
+	opacity: 0.75;
 }
 #destinationTable {
 	width: 100%;
