@@ -20,6 +20,7 @@ namespace DvMod.Gorka
             StartCoroutine(CheckPlayerTransformCoro());
             StartCoroutine(CheckTrainsetsCoro());
             StartCoroutine(DeferredEventsCoro());
+            StartCoroutine(HumpTickCoro());
         }
 
         private static GameObject? rootObject;
@@ -75,6 +76,15 @@ namespace DvMod.Gorka
                 while (taskQueue.TryDequeue(out var action))
                     action();
                 yield return null;
+            }
+        }
+
+        private IEnumerator HumpTickCoro()
+        {
+            while (true)
+            {
+                HumpYard.Tick();
+                yield return WaitFor.Seconds(0.05f);
             }
         }
 

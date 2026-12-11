@@ -5,7 +5,12 @@
 		<Nullable>enable</Nullable>
 		<RootNamespace>DvMod.Gorka</RootNamespace>
 		<AssemblyName>Gorka</AssemblyName>
-		<InformationalVersion>0.1.0</InformationalVersion>
+		<AssemblyTitle>Gorka</AssemblyTitle>
+		<Product>Gorka</Product>
+		<Company>Dekas</Company>
+		<Authors>Dekas</Authors>
+		<Version>0.1.2</Version>
+		<InformationalVersion>0.1.2</InformationalVersion>
 	</PropertyGroup>
 
 	<ItemGroup>

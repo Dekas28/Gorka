@@ -116,26 +116,34 @@ namespace DvMod.Gorka
 
         private static void Stop()
         {
+            HumpYard.Reset();
             CarUpdater.Stop();
             Updater.Destroy();
             HttpServer.Destroy();
             SignalsShim.Teardown();
         }
 
+        private static readonly object logLock = new object();
+
         public static void Log(string message)
         {
-            mod?.Logger.Log(message);
+            lock (logLock)
+                mod?.Logger.Log(message);
         }
 
         public static void DebugLog(string message)
         {
             if (settings.enableLogging)
-                mod?.Logger.Log(message);
+            {
+                lock (logLock)
+                    mod?.Logger.Log(message);
+            }
         }
 
         public static void Warning(string message)
         {
-            mod?.Logger.Warning(message);
+            lock (logLock)
+                mod?.Logger.Warning(message);
         }
     }
 }

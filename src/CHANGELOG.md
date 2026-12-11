@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.2] - 2026-12-11
+
+### Added
+
+- Hump yard automation ("Расформирование"): directed routing, per-junction
+  cut queues, physical bogie clearance and full-entry completion wait.
+- Automatic hump mode driven by the "Таблица разметки" (station, mark, path)
+  with a saved-marks file list and live train scan.
+- "Лог роспуска" at the bottom of the hump tab: planned cut size while the
+  cut is waiting/rolling, actual size once it has fully entered its track;
+  blue = waiting, green = rolling, grey = entered. The log survives until a
+  new hump starts.
+- The hump table and log are synchronized for every connected dispatcher.
+- After a hump finishes the table and status information are cleared for all
+  clients; the log remains.
+
+### Changed
+
+- Hump table columns are equal width; headers shortened to "Кол-во вагонов"
+  and "Назнач.".
+- Hump tab renamed controls: "Расформирование с пути", "Пути для
+  расформирования.".
+- Route and handbrake mode labels translated to Russian.
+
+### Attribution
+
+- Mod author: **Dekas**. Original mod: Zeibach / Dom Routley (MIT).
+
 ## [0.1.0] - 2026-12-11
 
 ### Added

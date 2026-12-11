@@ -167,9 +167,97 @@ namespace DvMod.Gorka
 			}
 		}
 
-		public static bool DeleteFile(string name)
+		/// <summary>
+		/// Adds/updates the station-to-track correspondence in an existing
+		/// destination-marks file. Values are short track names (e.g. "H2S").
+		/// </summary>
+		public static bool SaveCorrespondence(string name, JObject? marks, JObject stationPaths, JArray? customStations, out string? error)
 		{
-			try
+			error = null;
+			if (!TryGetPath(name, out var path) || !File.Exists(path))
+			{
+				error = "file not found";
+				return false;
+			}
+
+			var clean = new JObject();
+			foreach (var property in stationPaths.Properties())
+			{
+				var station = property.Name;
+				var track = property.Value.Type == JTokenType.String
+					? property.Value.Value<string>()?.Trim()
+					: null;
+				if (string.IsNullOrEmpty(station) || station.Length > 64)
+					continue;
+				if (string.IsNullOrEmpty(track) || track!.Length > 128)
+					continue;
+				clean[station] = track;
+			}
+
+			var cleanMarks = new JObject();
+			if (marks != null)
+			{
+				foreach (var property in marks.Properties())
+				{
+					var station = property.Name;
+					var mark = property.Value.Type == JTokenType.String
+						? property.Value.Value<string>()?.Trim()
+						: null;
+					if (string.IsNullOrEmpty(station) || station.Length > 64)
+						continue;
+					if (string.IsNullOrEmpty(mark) || mark!.Length != 2)
+						continue;
+					if (!int.TryParse(mark, out var number) || number < 1 || number > 99)
+						continue;
+					cleanMarks[station] = mark;
+					if (cleanMarks.Count >= MaxMarks)
+						break;
+				}
+			}
+
+			var cleanStations = new JArray();
+			if (customStations != null)
+			{
+				foreach (var token in customStations)
+				{
+					if (token.Type != JTokenType.String)
+						continue;
+					var stationName = token.Value<string>()?.Trim();
+					if (string.IsNullOrEmpty(stationName) || stationName!.Length > 64)
+						continue;
+					if (cleanStations.Any(existing => existing.Value<string>() == stationName))
+						continue;
+					cleanStations.Add(stationName);
+					if (cleanStations.Count >= MaxCustomStations)
+						break;
+				}
+			}
+
+			lock (Sync)
+			{
+				try
+				{
+					var text = File.ReadAllText(path, Encoding.UTF8);
+					var root = JObject.Parse(text);
+					if (marks != null)
+						root["marks"] = cleanMarks;
+					if (customStations != null)
+						root["customStations"] = cleanStations;
+					root["stationPaths"] = clean;
+					File.WriteAllText(path, root.ToString(Formatting.Indented), new UTF8Encoding(false));
+					return true;
+				}
+				catch (Exception e)
+				{
+					error = e.Message;
+					Main.Warning($"Failed to save destination correspondence '{name}': {e}");
+					return false;
+				}
+			}
+		}
+
+		public static bool DeleteFile(string name)
+		{			try
 			{
 				if (!TryGetPath(name, out var path))
 					return false;

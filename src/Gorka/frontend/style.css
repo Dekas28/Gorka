@@ -622,3 +622,350 @@ body {
 #sig-filter-sub {
 	transition: opacity 0.15s ease;
 }
+
+/* Hump yard tab */
+#humpPane {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+.humpSection {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+.humpActionButton {
+	width: 100%;
+	padding: 5px 8px;
+}
+.humpActionButton.humpActionActive {
+	background: #3a7bd5;
+	border-color: #3a7bd5;
+	color: #fff;
+}
+.humpTrackValue {
+	padding: 3px 6px;
+	border-radius: 3px;
+	background: rgba(255, 255, 255, 0.08);
+	font-size: 12px;
+}
+.humpTrackValueEmpty {
+	opacity: 0.6;
+}
+.humpDestList {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	min-height: 18px;
+}
+.humpDestChip {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 2px 4px 2px 6px;
+	border: 1px solid rgba(91, 141, 239, 0.6);
+	border-radius: 10px;
+	background: rgba(91, 141, 239, 0.2);
+	font-size: 11px;
+}
+.humpDestRemove {
+	padding: 0 2px;
+	border: none;
+	background: transparent;
+	color: #d9534f;
+	font-weight: bold;
+	cursor: pointer;
+}
+.humpDestRemove:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+.humpDestEmpty {
+	font-size: 11px;
+	opacity: 0.6;
+}
+#humpTable {
+	width: 100%;
+	border-collapse: collapse;
+}
+#humpTable th,
+#humpTable td {
+	padding: 2px 3px;
+	font-size: 11px;
+}
+#humpTable th {
+	text-align: left;
+	font-weight: 600;
+}
+#humpTable select {
+	width: 100%;
+	min-width: 0;
+	box-sizing: border-box;
+}
+#humpTable tr.humpCutCurrent td {
+	background: rgba(58, 123, 213, 0.35);
+}
+#humpTable tr.humpCutCurrent td:first-child {
+	color: #fff;
+	font-weight: 700;
+}
+.humpCutRemove {
+	padding: 0 2px;
+	border: none;
+	background: transparent;
+	color: #d9534f;
+	font-weight: bold;
+	cursor: pointer;
+}
+.humpCutRemove:disabled {
+	opacity: 0.3;
+	cursor: default;
+}
+#humpAddRow {
+	display: flex;
+	gap: 4px;
+}
+.humpSmallButton {
+	flex: 1 1 auto;
+	padding: 3px 6px;
+	font-size: 11px;
+}
+.humpRunButton {
+	width: 100%;
+	padding: 8px 10px;
+	border: 1px solid #888;
+	border-radius: 5px;
+	background: #fff;
+	color: #222;
+	font-size: 14px;
+	font-weight: 700;
+	cursor: pointer;
+}
+.humpRunButton:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+.humpRunButton.humpRunActive {
+	border-color: #1f9d63;
+	background: #2ecc71;
+	color: #062b12;
+	animation: humpPulse 1.5s infinite;
+}
+@keyframes humpPulse {
+	0%, 100% { box-shadow: 0 0 0 0 rgba(46, 204, 113, 0.5); }
+	50% { box-shadow: 0 0 0 6px rgba(46, 204, 113, 0); }
+}
+.humpStatus {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	font-size: 11px;
+	line-height: 1.35;
+}
+.humpStatusError {
+	color: #ff6b6b;
+	font-weight: 600;
+}
+.humpStatusLine {
+	opacity: 0.9;
+}
+.humpStatusInfo {
+	color: #3ddc97;
+}
+.humpStatusCurrent {
+	color: #7fb3ff;
+	font-weight: 600;
+}
+.humpStatusHint {
+	opacity: 0.6;
+}
+.humpStatusHintWarning {
+	color: #ffbf47;
+}
+
+/* Hump automatic mode */
+.humpModeRow {
+	display: flex;
+	gap: 4px;
+}
+.humpModeButton {
+	flex: 1 1 0;
+	padding: 4px 6px;
+	border: 1px solid #888;
+	border-radius: 4px;
+	background: #fff;
+	color: #222;
+	font-size: 11px;
+	cursor: pointer;
+}
+.humpModeButton.humpModeActive {
+	border-color: #3a7bd5;
+	background: #3a7bd5;
+	color: #fff;
+}
+.humpModeButton:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+.humpMarksFileList {
+	flex-direction: column;
+	gap: 3px;
+}
+.humpMarksRow {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+.humpMarksName {
+	flex: 1 1 auto;
+	min-width: 0;
+	padding: 2px 4px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 11px;
+	text-align: left;
+}
+.humpMarksRemove {
+	flex: 0 0 auto;
+	padding: 0 4px;
+	border: none;
+	background: transparent;
+	color: #d9534f;
+	font-weight: bold;
+	cursor: pointer;
+}
+.humpMarksEmpty,
+.humpAutoEmpty {
+	font-size: 11px;
+	opacity: 0.6;
+}
+.humpMarksSelected {
+	font-size: 11px;
+	color: #7fb3ff;
+}
+.humpCorrespondenceToggle {
+	width: 100%;
+	padding: 4px 6px;
+	font-size: 11px;
+	text-align: left;
+}
+#humpCorrespondenceTable,
+#humpAutoTable {
+	width: 100%;
+	border-collapse: collapse;
+}
+#humpCorrespondenceTable th,
+#humpCorrespondenceTable td,
+#humpAutoTable th,
+#humpAutoTable td {
+	padding: 2px 3px;
+	font-size: 11px;
+	text-align: left;
+}
+#humpCorrespondenceTable th,
+#humpAutoTable th {
+	font-weight: 600;
+}
+#humpCorrespondenceTable select {
+	width: 100%;
+	min-width: 0;
+	box-sizing: border-box;
+}
+#humpAutoTrainRow {
+	display: flex;
+	gap: 4px;
+	align-items: stretch;
+}
+#humpAutoTrainRow .humpActionButton {
+	flex: 1 1 auto;
+}
+#humpAutoTrainRow .humpSmallButton {
+	flex: 0 0 auto;
+}
+.humpAutoMissing {
+	color: #ff6b6b;
+}
+#humpAutoTable tr.humpCutCurrent td {
+	background: rgba(58, 123, 213, 0.35);
+}
+#humpAutoTable tr.humpCutCurrent td:first-child {
+	color: #fff;
+	font-weight: 700;
+}
+#humpSaveCorrespondenceButton {
+	width: 100%;
+	margin-top: 4px;
+}
+.humpAssignmentsSection {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+.humpAssignmentsToggle {
+	width: 100%;
+	padding: 4px 6px;
+	font-size: 11px;
+	text-align: left;
+}
+.humpAssignmentsBody {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+.humpOperationsSection {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+.humpOperationsBody {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+#destinationTable {
+	width: 100%;
+	table-layout: fixed;
+}
+#destinationTable th,
+#destinationTable td {
+	width: 33.33%;
+	box-sizing: border-box;
+}
+#humpAutoTable {
+	width: 100%;
+	table-layout: fixed;
+}
+#humpAutoTable th,
+#humpAutoTable td {
+	width: 25%;
+	text-align: center;
+	vertical-align: middle;
+}
+
+/* Hump run log: waiting = blue, rolling = green, entered = grey */
+#humpRunLog {
+	display: none;
+	flex-direction: column;
+	gap: 2px;
+	margin-top: 6px;
+	font-size: 11px;
+	line-height: 1.4;
+}
+.humpRunLogTitle {
+	font-weight: 600;
+	opacity: 0.75;
+	margin-bottom: 2px;
+}
+.humpRunLogEntry {
+	font-variant-numeric: tabular-nums;
+}
+.humpRunLog-waiting {
+	color: #7fb3ff;
+}
+.humpRunLog-rolling {
+	color: #3ddc97;
+}
+.humpRunLog-entered {
+	color: #8a8f98;
+}

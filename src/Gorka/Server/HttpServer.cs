@@ -138,6 +138,12 @@ namespace DvMod.Gorka
 #endif
 				await HandleRouteRequest(context).ConfigureAwait(false);
 				break;
+			case "hump":
+#if DEBUG
+				Main.Log("/hump endpoint hit");
+#endif
+				await HandleHumpRequest(context).ConfigureAwait(false);
+				break;
 			case "track":
 #if DEBUG
 				Main.Log("/track endpoint hit");
@@ -563,6 +569,95 @@ namespace DvMod.Gorka
 			Render200(context, result.Json);
 		}
 
+		private static async Task HandleHumpRequest(HttpListenerContext context)
+		{
+			var request = context.Request;
+			var username = context.User.Identity.Name;
+
+			if (request.HttpMethod == "GET")
+			{
+				string getAction = request.Url.Segments.Length > 2 ? request.Url.Segments[2].TrimEnd('/') : string.Empty;
+				if (getAction == "debug")
+				{
+					string trackId = request.QueryString["track"] ?? string.Empty;
+					Render200(context, await Updater.RunOnMainThread(() => HumpYard.GetDebugJson(trackId)).ConfigureAwait(false));
+					return;
+				}
+				if (getAction == "routes")
+				{
+					string startId = request.QueryString["start"] ?? string.Empty;
+					string goalId = request.QueryString["to"] ?? string.Empty;
+					Render200(context, await Updater.RunOnMainThread(() => HumpYard.GetRouteDebugJson(startId, goalId)).ConfigureAwait(false));
+					return;
+				}
+				if (getAction == "train")
+				{
+					string guid = request.QueryString["guid"] ?? string.Empty;
+					string startId = request.QueryString["start"] ?? string.Empty;
+					string toId = request.QueryString["to"] ?? string.Empty;
+					Render200(context, await Updater.RunOnMainThread(() => HumpYard.ScanTrain(guid, startId, toId)).ConfigureAwait(false));
+					return;
+				}
+				Render200(context, await Updater.RunOnMainThread(HumpYard.GetStateJson).ConfigureAwait(false));
+				return;
+			}
+
+			if (request.HttpMethod != "POST")
+			{
+				RenderEmpty(context, 405);
+				return;
+			}
+
+			if (!Main.settings.permissions.HasJunctionPermission(username))
+			{
+				RenderEmpty(context, 403);
+				return;
+			}
+
+			string action = request.Url.Segments.Length > 2 ? request.Url.Segments[2].TrimEnd('/') : string.Empty;
+			string? body = await ReadDestinationBodyAsync(request).ConfigureAwait(false);
+			JObject payload = new JObject();
+			if (!string.IsNullOrEmpty(body))
+			{
+				try
+				{
+					payload = JObject.Parse(body!);
+				}
+				catch
+				{
+					RenderEmpty(context, 400);
+					return;
+				}
+			}
+
+			(bool Ok, string? Error) result;
+			switch (action)
+			{
+			case "plan":
+				result = await Updater.RunOnMainThread(() => HumpYard.SetPlan(payload)).ConfigureAwait(false);
+				break;
+			case "start":
+				result = await Updater.RunOnMainThread(() => HumpYard.Start(payload)).ConfigureAwait(false);
+				break;
+			case "stop":
+				await Updater.RunOnMainThread(() => HumpYard.Stop(null)).ConfigureAwait(false);
+				result = (true, null);
+				break;
+			default:
+				RenderEmpty(context, 404);
+				return;
+			}
+
+			if (!result.Ok)
+			{
+				context.Response.StatusCode = 400;
+				Render200(context, new JObject(new JProperty("error", result.Error ?? "Не удалось выполнить запрос.")));
+				return;
+			}
+
+			Render200(context, await Updater.RunOnMainThread(HumpYard.GetStateJson).ConfigureAwait(false));
+		}
+
 		private static RailTrack? FindTrack(string trackId)
 		{
 			foreach (var track in Component.FindObjectsOfType<RailTrack>())
@@ -653,7 +748,7 @@ namespace DvMod.Gorka
 				return;
 			}
 
-			if (request.HttpMethod != "POST" || (action != "save" && action != "delete"))
+			if (request.HttpMethod != "POST" || (action != "save" && action != "delete" && action != "correspondence"))
 			{
 				RenderEmpty(context, 404);
 				return;
@@ -662,6 +757,52 @@ namespace DvMod.Gorka
 			if (!Main.settings.permissions.HasJunctionPermission(username))
 			{
 				RenderEmpty(context, 403);
+				return;
+			}
+
+			if (action == "correspondence")
+			{
+				var correspondenceName = request.QueryString["name"];
+				if (string.IsNullOrEmpty(correspondenceName))
+				{
+					RenderEmpty(context, 400);
+					return;
+				}
+
+				var body = await ReadDestinationBodyAsync(request).ConfigureAwait(false);
+				if (string.IsNullOrEmpty(body))
+				{
+					RenderEmpty(context, 400);
+					return;
+				}
+
+				JObject payload;
+				try
+				{
+					payload = JObject.Parse(body!);
+				}
+				catch
+				{
+					RenderEmpty(context, 400);
+					return;
+				}
+
+				if (!(payload["stationPaths"] is JObject stationPaths))
+				{
+					RenderEmpty(context, 400);
+					return;
+				}
+				var correspondenceMarks = payload["marks"] as JObject;
+				var correspondenceStations = payload["customStations"] as JArray;
+
+				if (!DestinationFiles.SaveCorrespondence(correspondenceName!, correspondenceMarks, stationPaths, correspondenceStations, out var error))
+				{
+					Main.Warning($"Failed to save destination correspondence: {error}");
+					RenderEmpty(context, 404);
+					return;
+				}
+
+				Render200(context, new JObject(new JProperty("name", correspondenceName)));
 				return;
 			}
 
