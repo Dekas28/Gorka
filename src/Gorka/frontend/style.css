@@ -954,7 +954,9 @@ body {
 }
 
 /* Hump run log: waiting = blue, rolling = green, entered = grey */
-#humpRunLog {
+#humpRunLog,
+#humpExtraRunLog,
+.humpRunLog {
 	display: none;
 	flex-direction: column;
 	gap: 2px;
