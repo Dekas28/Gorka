@@ -83,7 +83,8 @@ namespace DvMod.Gorka
         {
             while (true)
             {
-                HumpYard.Tick();
+                HumpYard.Main.Tick();
+                HumpYard.Extra.Tick();
                 yield return WaitFor.Seconds(0.05f);
             }
         }

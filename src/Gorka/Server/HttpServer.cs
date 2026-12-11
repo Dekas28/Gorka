@@ -574,20 +574,27 @@ namespace DvMod.Gorka
 			var request = context.Request;
 			var username = context.User.Identity.Name;
 
+			// /hump/... drives the main hump yard, /hump/extra/... drives the
+			// auxiliary route-only hump used anywhere else on the map.
+			bool isExtra = request.Url.Segments.Length > 2
+				&& string.Equals(request.Url.Segments[2].TrimEnd('/'), "extra", StringComparison.OrdinalIgnoreCase);
+			var hump = isExtra ? HumpYard.Extra : HumpYard.Main;
+			int actionIndex = isExtra ? 3 : 2;
+
 			if (request.HttpMethod == "GET")
 			{
-				string getAction = request.Url.Segments.Length > 2 ? request.Url.Segments[2].TrimEnd('/') : string.Empty;
+				string getAction = request.Url.Segments.Length > actionIndex ? request.Url.Segments[actionIndex].TrimEnd('/') : string.Empty;
 				if (getAction == "debug")
 				{
 					string trackId = request.QueryString["track"] ?? string.Empty;
-					Render200(context, await Updater.RunOnMainThread(() => HumpYard.GetDebugJson(trackId)).ConfigureAwait(false));
+					Render200(context, await Updater.RunOnMainThread(() => hump.GetDebugJson(trackId)).ConfigureAwait(false));
 					return;
 				}
 				if (getAction == "routes")
 				{
 					string startId = request.QueryString["start"] ?? string.Empty;
 					string goalId = request.QueryString["to"] ?? string.Empty;
-					Render200(context, await Updater.RunOnMainThread(() => HumpYard.GetRouteDebugJson(startId, goalId)).ConfigureAwait(false));
+					Render200(context, await Updater.RunOnMainThread(() => hump.GetRouteDebugJson(startId, goalId)).ConfigureAwait(false));
 					return;
 				}
 				if (getAction == "train")
@@ -595,10 +602,10 @@ namespace DvMod.Gorka
 					string guid = request.QueryString["guid"] ?? string.Empty;
 					string startId = request.QueryString["start"] ?? string.Empty;
 					string toId = request.QueryString["to"] ?? string.Empty;
-					Render200(context, await Updater.RunOnMainThread(() => HumpYard.ScanTrain(guid, startId, toId)).ConfigureAwait(false));
+					Render200(context, await Updater.RunOnMainThread(() => hump.ScanTrain(guid, startId, toId)).ConfigureAwait(false));
 					return;
 				}
-				Render200(context, await Updater.RunOnMainThread(HumpYard.GetStateJson).ConfigureAwait(false));
+				Render200(context, await Updater.RunOnMainThread(hump.GetStateJson).ConfigureAwait(false));
 				return;
 			}
 
@@ -614,7 +621,7 @@ namespace DvMod.Gorka
 				return;
 			}
 
-			string action = request.Url.Segments.Length > 2 ? request.Url.Segments[2].TrimEnd('/') : string.Empty;
+			string action = request.Url.Segments.Length > actionIndex ? request.Url.Segments[actionIndex].TrimEnd('/') : string.Empty;
 			string? body = await ReadDestinationBodyAsync(request).ConfigureAwait(false);
 			JObject payload = new JObject();
 			if (!string.IsNullOrEmpty(body))
@@ -634,13 +641,13 @@ namespace DvMod.Gorka
 			switch (action)
 			{
 			case "plan":
-				result = await Updater.RunOnMainThread(() => HumpYard.SetPlan(payload)).ConfigureAwait(false);
+				result = await Updater.RunOnMainThread(() => hump.SetPlan(payload)).ConfigureAwait(false);
 				break;
 			case "start":
-				result = await Updater.RunOnMainThread(() => HumpYard.Start(payload)).ConfigureAwait(false);
+				result = await Updater.RunOnMainThread(() => hump.Start(payload)).ConfigureAwait(false);
 				break;
 			case "stop":
-				await Updater.RunOnMainThread(() => HumpYard.Stop(null)).ConfigureAwait(false);
+				await Updater.RunOnMainThread(() => hump.Stop(null)).ConfigureAwait(false);
 				result = (true, null);
 				break;
 			default:
@@ -655,7 +662,7 @@ namespace DvMod.Gorka
 				return;
 			}
 
-			Render200(context, await Updater.RunOnMainThread(HumpYard.GetStateJson).ConfigureAwait(false));
+			Render200(context, await Updater.RunOnMainThread(hump.GetStateJson).ConfigureAwait(false));
 		}
 
 		private static RailTrack? FindTrack(string trackId)

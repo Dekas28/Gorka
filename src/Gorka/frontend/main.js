@@ -637,7 +637,7 @@ const junctionsReady = tracksReady
 	});
 
 function toggleJunction(jid) {
-	if (humpPickMode !== null || humpTrainPickMode)
+	if (humpPickMode !== null || humpExtraPickMode !== null || humpTrainPickMode)
 		return;
 	const url = new URL('/junction/toggle', location);
 	url.searchParams.set('jid', jid);
@@ -826,7 +826,7 @@ sidebar.addPanel({
 			</div>
 		</div>
 		<div id="humpOperationsSection" class="humpOperationsSection">
-			<button id="humpOperationsToggle" type="button" class="humpAssignmentsToggle">Расформирование ▾</button>
+			<button id="humpOperationsToggle" type="button" class="humpAssignmentsToggle">Расформирование (основное) ▾</button>
 			<div id="humpOperationsBody" class="humpOperationsBody">
 				<div class="humpSection">
 					<button id="humpPickStartButton" type="button" class="humpActionButton">Расформирование с пути</button>
@@ -862,9 +862,33 @@ sidebar.addPanel({
 				</div>
 				<button id="humpRunButton" type="button" class="humpRunButton">Роспуск</button>
 				<div id="humpStatus" class="humpStatus"></div>
+				<div id="humpRunLog" class="humpRunLog"></div>
 			</div>
 		</div>
-		<div id="humpRunLog" class="humpRunLog"></div>
+		<div id="humpExtraSection" class="humpOperationsSection">
+			<button id="humpExtraToggle" type="button" class="humpAssignmentsToggle">Расформирование (доп) ▾</button>
+			<div id="humpExtraBody" class="humpOperationsBody" style="display:none">
+				<div class="humpSection">
+					<button id="humpExtraPickStartButton" type="button" class="humpActionButton">Расформирование с пути</button>
+					<div id="humpExtraStartTrack" class="humpTrackValue">—</div>
+				</div>
+				<div class="humpSection">
+					<button id="humpExtraPickDestButton" type="button" class="humpActionButton">Пути для расформирования.</button>
+					<div id="humpExtraDestList" class="humpDestList"></div>
+				</div>
+				<table id="humpExtraTable">
+					<thead><tr><th>№ отцепа</th><th>Путь</th><th></th></tr></thead>
+					<tbody id="humpExtraTableBody"></tbody>
+				</table>
+				<div id="humpExtraAddRow">
+					<button id="humpExtraAddTailButton" type="button" class="humpSmallButton">Добавить</button>
+					<button id="humpExtraAddHeadButton" type="button" class="humpSmallButton">В голову</button>
+				</div>
+				<button id="humpExtraRunButton" type="button" class="humpRunButton">Роспуск</button>
+				<div id="humpExtraStatus" class="humpStatus"></div>
+				<div id="humpExtraRunLog" class="humpRunLog"></div>
+			</div>
+		</div>
 	</div>`,
 });
 
@@ -893,6 +917,17 @@ let humpAutoCars = [];
 let humpAutoAllCuts = [];
 let humpAutoCuts = [];
 let humpAutoReversed = false;
+
+const HUMP_EXTRA_STORAGE_KEY = 'gorka.hump.extra.v1';
+let humpExtraPlan = { start: null, destinations: [], cuts: [] };
+let humpExtraState = null;
+let humpExtraStateSignature = '';
+let humpExtraPickMode = null;
+let humpExtraBusy = false;
+let humpExtraPlanSendTimer = null;
+let humpExtraStartHighlight = null;
+let humpExtraDestHighlights = [];
+let humpExtraOpen = false;
 
 function loadHumpSettings() {
 	try {
@@ -1133,7 +1168,7 @@ function renderHumpPanel() {
 
 	const operationsToggle = document.getElementById('humpOperationsToggle');
 	if (operationsToggle !== null)
-		operationsToggle.textContent = humpOperationsOpen ? 'Расформирование ▴' : 'Расформирование ▾';
+		operationsToggle.textContent = humpOperationsOpen ? 'Расформирование (основное) ▴' : 'Расформирование (основное) ▾';
 	const operationsBody = document.getElementById('humpOperationsBody');
 	if (operationsBody !== null)
 		operationsBody.style.display = humpOperationsOpen ? 'block' : 'none';
@@ -1271,6 +1306,8 @@ function renderHumpPanel() {
 
 function setHumpPickMode(mode) {
 	if (mode !== null) {
+		if (humpExtraPickMode !== null)
+			setHumpExtraPickMode(null);
 		if (humpTrainPickMode)
 			setHumpTrainPickMode(false);
 		if (routeShiftMode)
@@ -1586,6 +1623,616 @@ function applyHumpState(data) {
 	} else {
 		renderHumpStatus();
 		renderHumpLog();
+	}
+}
+
+/////////////////////
+// auxiliary hump (route mode only, anywhere on the map)
+
+function humpExtraIsActive() {
+	return !!(humpExtraState && humpExtraState.active);
+}
+
+function humpExtraActiveCuts() {
+	return humpExtraState && Array.isArray(humpExtraState.cuts) ? humpExtraState.cuts : [];
+}
+
+function humpExtraActiveDestinations() {
+	return humpExtraState && Array.isArray(humpExtraState.destinations) ? humpExtraState.destinations : [];
+}
+
+function humpExtraDisplayCuts() {
+	return humpExtraIsActive() ? humpExtraActiveCuts() : humpExtraPlan.cuts;
+}
+
+function humpExtraDisplayDestinations() {
+	return humpExtraIsActive() ? humpExtraActiveDestinations() : humpExtraPlan.destinations;
+}
+
+function humpExtraDisplayStart() {
+	return humpExtraIsActive() ? (humpExtraState.start || null) : humpExtraPlan.start;
+}
+
+function loadHumpExtraSettings() {
+	try {
+		const raw = localStorage.getItem(HUMP_EXTRA_STORAGE_KEY);
+		if (!raw)
+			return;
+		const data = JSON.parse(raw);
+		if (!data || typeof data !== 'object')
+			return;
+
+		humpExtraPlan.start = typeof data.start === 'string' && data.start.length > 0 ? data.start : null;
+		humpExtraPlan.destinations = Array.isArray(data.destinations)
+			? data.destinations.filter(track => typeof track === 'string' && track.length > 0)
+			: [];
+		if (Array.isArray(data.cuts)) {
+			let nextNumber = 1;
+			humpExtraPlan.cuts = data.cuts
+				.filter(cut => cut && typeof cut === 'object')
+				.map(cut => {
+					const number = Number.isFinite(Number(cut.number)) ? Number(cut.number) : nextNumber;
+					nextNumber = number + 1;
+					return {
+						id: typeof cut.id === 'string' && cut.id.length > 0 ? cut.id : uuidv4(),
+						number: number,
+						track: typeof cut.track === 'string' ? cut.track : '',
+					};
+				});
+		}
+		for (const cut of humpExtraPlan.cuts) {
+			if (!humpExtraPlan.destinations.includes(cut.track))
+				cut.track = '';
+		}
+	} catch (error) {
+		console.warn('Failed to load extra hump plan', error);
+	}
+}
+
+function saveHumpExtraSettings() {
+	try {
+		localStorage.setItem(HUMP_EXTRA_STORAGE_KEY, JSON.stringify(humpExtraPlan));
+	} catch (error) {
+		console.warn('Failed to save extra hump plan', error);
+	}
+}
+
+function humpExtraPlanPayload() {
+	return {
+		start: humpExtraPlan.start || '',
+		destinations: humpExtraPlan.destinations.slice(),
+		cuts: humpExtraPlan.cuts.map(cut => ({ id: cut.id, number: cut.number, track: cut.track })),
+	};
+}
+
+function humpExtraActivePlanPayload() {
+	return {
+		start: humpExtraState.start || '',
+		destinations: humpExtraActiveDestinations().slice(),
+		cuts: humpExtraActiveCuts().map(cut => ({ id: cut.id, number: cut.number, track: cut.track })),
+	};
+}
+
+function canStartHumpExtra() {
+	if (!humpExtraPlan.start || humpExtraPlan.destinations.length === 0)
+		return false;
+	if (humpExtraPlan.cuts.length === 0)
+		return false;
+	return humpExtraPlan.cuts.every(cut => cut.track && humpExtraPlan.destinations.includes(cut.track));
+}
+
+function renderHumpExtraStatus() {
+	const status = document.getElementById('humpExtraStatus');
+	if (status === null)
+		return;
+
+	status.innerHTML = '';
+	const active = humpExtraIsActive();
+
+	if (humpExtraState && humpExtraState.error) {
+		const error = document.createElement('div');
+		error.className = 'humpStatusError';
+		error.textContent = humpExtraState.error;
+		status.appendChild(error);
+	}
+
+	if (humpExtraState && humpExtraState.status) {
+		const line = document.createElement('div');
+		line.className = 'humpStatusLine';
+		line.textContent = humpExtraState.status;
+		status.appendChild(line);
+	}
+
+	if (active && humpExtraState && humpExtraState.hint) {
+		const hint = document.createElement('div');
+		hint.className = 'humpStatusHintWarning';
+		hint.textContent = humpExtraState.hint;
+		status.appendChild(hint);
+	}
+
+	if (!active && humpExtraState && humpExtraState.info) {
+		const info = document.createElement('div');
+		info.className = 'humpStatusInfo';
+		info.textContent = humpExtraState.info;
+		status.appendChild(info);
+	}
+
+	if (active && humpExtraState && humpExtraState.currentCutNumber !== null && humpExtraState.currentCutNumber !== undefined) {
+		const current = document.createElement('div');
+		current.className = 'humpStatusCurrent';
+		const track = humpExtraState.currentCutTrack ? ` → ${trackDisplayName(humpExtraState.currentCutTrack)}` : '';
+		current.textContent = `Текущий отцеп: ${humpExtraState.currentCutNumber}${track}`;
+		status.appendChild(current);
+	}
+
+	if (!active && !(humpExtraState && (humpExtraState.error || humpExtraState.info || humpExtraState.status))) {
+		const hint = document.createElement('div');
+		hint.className = 'humpStatusHint';
+		hint.textContent = 'Выберите «Расформирование с пути», добавьте «Пути для расформирования» и заполните таблицу отцепов.';
+		status.appendChild(hint);
+	}
+}
+
+function renderHumpExtraLog() {
+	const container = document.getElementById('humpExtraRunLog');
+	if (container === null)
+		return;
+
+	const entries = humpExtraState && Array.isArray(humpExtraState.log) ? humpExtraState.log : [];
+	container.innerHTML = '';
+	if (entries.length === 0) {
+		container.style.display = 'none';
+		return;
+	}
+
+	container.style.display = 'flex';
+	const title = document.createElement('div');
+	title.className = 'humpRunLogTitle';
+	title.textContent = 'Лог роспуска (доп)';
+	container.appendChild(title);
+
+	for (const entry of entries) {
+		const row = document.createElement('div');
+		row.className = `humpRunLogEntry humpRunLog-${entry.state || 'waiting'}`;
+		const cars = entry.cars > 0 ? entry.cars : '?';
+		const track = entry.track ? trackDisplayName(entry.track) : '—';
+		row.textContent = `${entry.number} - ${cars} - ${track}`;
+		container.appendChild(row);
+	}
+}
+
+function renderHumpExtraPanel() {
+	const active = humpExtraIsActive();
+	const start = humpExtraDisplayStart();
+	const destinations = humpExtraDisplayDestinations();
+	const cuts = humpExtraDisplayCuts();
+	const currentCutId = active && humpExtraState ? humpExtraState.currentCutId : null;
+
+	const toggle = document.getElementById('humpExtraToggle');
+	if (toggle !== null)
+		toggle.textContent = humpExtraOpen ? 'Расформирование (доп) ▴' : 'Расформирование (доп) ▾';
+	const body = document.getElementById('humpExtraBody');
+	if (body !== null)
+		body.style.display = humpExtraOpen ? 'block' : 'none';
+
+	const startLabel = document.getElementById('humpExtraStartTrack');
+	if (startLabel !== null) {
+		startLabel.textContent = start ? trackDisplayName(start) : '—';
+		startLabel.title = start || '';
+		startLabel.classList.toggle('humpTrackValueEmpty', !start);
+	}
+
+	const destList = document.getElementById('humpExtraDestList');
+	if (destList !== null) {
+		destList.innerHTML = '';
+		if (destinations.length === 0) {
+			const empty = document.createElement('span');
+			empty.className = 'humpDestEmpty';
+			empty.textContent = 'Пути окончания не добавлены';
+			destList.appendChild(empty);
+		}
+		for (const trackId of destinations) {
+			const chip = document.createElement('span');
+			chip.className = 'humpDestChip';
+			chip.title = trackId;
+
+			const label = document.createElement('span');
+			label.textContent = trackDisplayName(trackId);
+
+			const remove = document.createElement('button');
+			remove.type = 'button';
+			remove.className = 'humpDestRemove';
+			remove.textContent = '×';
+			remove.title = 'Убрать путь';
+			remove.disabled = active;
+			remove.addEventListener('click', () => removeHumpExtraDestination(trackId));
+
+			chip.append(label, remove);
+			destList.appendChild(chip);
+		}
+	}
+
+	const tableBody = document.getElementById('humpExtraTableBody');
+	if (tableBody !== null) {
+		tableBody.innerHTML = '';
+		for (const cut of cuts) {
+			const row = document.createElement('tr');
+			if (active && cut.id === currentCutId)
+				row.className = 'humpCutCurrent';
+
+			const numberCell = document.createElement('td');
+			numberCell.textContent = cut.number;
+
+			const trackCell = document.createElement('td');
+			const select = document.createElement('select');
+			select.disabled = active && cut.id === currentCutId;
+			const emptyOption = document.createElement('option');
+			emptyOption.value = '';
+			emptyOption.textContent = '—';
+			select.appendChild(emptyOption);
+			for (const trackId of destinations) {
+				const option = document.createElement('option');
+				option.value = trackId;
+				option.textContent = trackDisplayName(trackId);
+				select.appendChild(option);
+			}
+			select.value = destinations.includes(cut.track) ? cut.track : '';
+			select.addEventListener('change', () => setHumpExtraCutTrack(cut.id, select.value));
+			trackCell.appendChild(select);
+
+			const actionCell = document.createElement('td');
+			const remove = document.createElement('button');
+			remove.type = 'button';
+			remove.className = 'humpCutRemove';
+			remove.textContent = '×';
+			remove.title = 'Удалить отцеп';
+			remove.disabled = active && cut.id === currentCutId;
+			remove.addEventListener('click', () => deleteHumpExtraCut(cut.id));
+			actionCell.appendChild(remove);
+
+			row.append(numberCell, trackCell, actionCell);
+			tableBody.appendChild(row);
+		}
+	}
+
+	const pickStart = document.getElementById('humpExtraPickStartButton');
+	if (pickStart !== null) {
+		pickStart.disabled = active;
+		pickStart.classList.toggle('humpActionActive', humpExtraPickMode === 'start');
+	}
+
+	const pickDest = document.getElementById('humpExtraPickDestButton');
+	if (pickDest !== null) {
+		pickDest.disabled = active;
+		pickDest.classList.toggle('humpActionActive', humpExtraPickMode === 'dest');
+	}
+
+	const addTail = document.getElementById('humpExtraAddTailButton');
+	if (addTail !== null)
+		addTail.disabled = false;
+
+	const addHead = document.getElementById('humpExtraAddHeadButton');
+	if (addHead !== null)
+		addHead.disabled = active;
+
+	const run = document.getElementById('humpExtraRunButton');
+	if (run !== null) {
+		run.classList.toggle('humpRunActive', active);
+		run.disabled = humpExtraBusy || (!active && !canStartHumpExtra());
+		run.title = active
+			? 'Остановить роспуск'
+			: (canStartHumpExtra()
+				? 'Начать роспуск'
+				: 'Заполните путь начала, пути окончания и таблицу');
+	}
+
+	renderHumpExtraStatus();
+	renderHumpExtraLog();
+}
+
+function updateHumpExtraHighlights() {
+	if (humpExtraStartHighlight !== null) {
+		map.removeLayer(humpExtraStartHighlight);
+		humpExtraStartHighlight = null;
+	}
+	for (const layer of humpExtraDestHighlights)
+		map.removeLayer(layer);
+	humpExtraDestHighlights = [];
+
+	const start = humpExtraDisplayStart();
+	if (start)
+		humpExtraStartHighlight = highlightTrack(start, '#ff9f1c', 5);
+
+	for (const trackId of humpExtraDisplayDestinations()) {
+		const layer = highlightTrack(trackId, '#5b8def', 4);
+		if (layer !== null)
+			humpExtraDestHighlights.push(layer);
+	}
+}
+
+function setHumpExtraPickMode(mode) {
+	if (mode !== null) {
+		if (humpPickMode !== null)
+			setHumpPickMode(null);
+		if (humpTrainPickMode)
+			setHumpTrainPickMode(false);
+		if (routeShiftMode)
+			setRouteShiftMode(false);
+		if (handbrakeMode)
+			toggleHandbrakeMode();
+		if (trainInfoMode)
+			setTrainInfoMode(false);
+	}
+
+	humpExtraPickMode = mode;
+	const pickStart = document.getElementById('humpExtraPickStartButton');
+	if (pickStart !== null)
+		pickStart.classList.toggle('humpActionActive', mode === 'start');
+	const pickDest = document.getElementById('humpExtraPickDestButton');
+	if (pickDest !== null)
+		pickDest.classList.toggle('humpActionActive', mode === 'dest');
+	updateRouteCursor();
+
+	if (mode === 'start') {
+		showRouteBanner(
+			'Кликните по пути начала для дополнительного расформирования' +
+			'<span class="routeBanner-hint">Esc — отмена</span>',
+			'info', 0);
+	} else if (mode === 'dest') {
+		showRouteBanner(
+			'Кликайте по путям, на которые хотите расформировать состав.' +
+			'<span class="routeBanner-hint">Повторное нажатие или Escape — закончить</span>',
+			'info', 0);
+	} else {
+		hideRouteBanner();
+	}
+}
+
+function handleHumpExtraTrackPick(trackId) {
+	if (!trackId || humpExtraPickMode === null)
+		return;
+
+	if (humpExtraPickMode === 'start') {
+		humpExtraPlan.start = trackId;
+		saveHumpExtraSettings();
+		setHumpExtraPickMode(null);
+		sendHumpExtraPlan();
+		renderHumpExtraPanel();
+		updateHumpExtraHighlights();
+		showRouteBanner(`Путь начала: <b>${trackDisplayName(trackId)}</b>`, 'ok', 4000);
+		return;
+	}
+
+	if (!humpExtraPlan.destinations.includes(trackId)) {
+		humpExtraPlan.destinations.push(trackId);
+		saveHumpExtraSettings();
+		sendHumpExtraPlan();
+		renderHumpExtraPanel();
+		updateHumpExtraHighlights();
+		showRouteBanner(`Добавлен путь: <b>${trackDisplayName(trackId)}</b>`, 'ok', 2500);
+	}
+}
+
+function removeHumpExtraDestination(trackId) {
+	if (humpExtraIsActive())
+		return;
+	humpExtraPlan.destinations = humpExtraPlan.destinations.filter(track => track !== trackId);
+	for (const cut of humpExtraPlan.cuts) {
+		if (cut.track === trackId)
+			cut.track = '';
+	}
+	saveHumpExtraSettings();
+	sendHumpExtraPlan();
+	renderHumpExtraPanel();
+	updateHumpExtraHighlights();
+}
+
+function addHumpExtraCut(toHead) {
+	const active = humpExtraIsActive();
+	if (active && toHead)
+		return;
+
+	const cuts = active ? humpExtraActiveCuts() : humpExtraPlan.cuts;
+	const destinations = active ? humpExtraActiveDestinations() : humpExtraPlan.destinations;
+	let number = 1;
+	if (cuts.length > 0)
+		number = toHead ? cuts[0].number - 1 : cuts[cuts.length - 1].number + 1;
+
+	const cut = { id: uuidv4(), number: number, track: destinations[0] || '' };
+	if (toHead)
+		cuts.unshift(cut);
+	else
+		cuts.push(cut);
+
+	if (active) {
+		sendActiveHumpExtraPlan();
+	} else {
+		saveHumpExtraSettings();
+		sendHumpExtraPlan();
+	}
+	renderHumpExtraPanel();
+}
+
+function setHumpExtraCutTrack(cutId, trackId) {
+	if (humpExtraIsActive()) {
+		const cut = humpExtraActiveCuts().find(item => item.id === cutId);
+		if (cut === null || cut === undefined)
+			return;
+		cut.track = trackId;
+		sendActiveHumpExtraPlan();
+	} else {
+		const cut = humpExtraPlan.cuts.find(item => item.id === cutId);
+		if (cut === null || cut === undefined)
+			return;
+		cut.track = trackId;
+		saveHumpExtraSettings();
+		sendHumpExtraPlan();
+	}
+	renderHumpExtraPanel();
+}
+
+function deleteHumpExtraCut(cutId) {
+	if (humpExtraIsActive()) {
+		const cuts = humpExtraActiveCuts();
+		if (cuts.length === 0 || cuts[0].id === cutId)
+			return;
+		humpExtraState.cuts = cuts.filter(cut => cut.id !== cutId);
+		sendActiveHumpExtraPlan();
+	} else {
+		humpExtraPlan.cuts = humpExtraPlan.cuts.filter(cut => cut.id !== cutId);
+		saveHumpExtraSettings();
+		sendHumpExtraPlan();
+	}
+	renderHumpExtraPanel();
+}
+
+async function sendHumpExtraPlan() {
+	clearTimeout(humpExtraPlanSendTimer);
+	humpExtraPlanSendTimer = null;
+	try {
+		const response = await fetch(new URL('/hump/extra/plan', location), {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(humpExtraPlanPayload()),
+		});
+		const data = await response.json().catch(() => null);
+		if (!response.ok) {
+			if (data && data.error)
+				showRouteBanner(data.error, 'error', 8000);
+			return;
+		}
+		if (data)
+			applyHumpExtraState(data);
+	} catch (error) {
+		console.warn('Failed to save extra hump plan', error);
+	}
+}
+
+async function sendActiveHumpExtraPlan() {
+	if (!humpExtraIsActive())
+		return sendHumpExtraPlan();
+	try {
+		const response = await fetch(new URL('/hump/extra/plan', location), {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(humpExtraActivePlanPayload()),
+		});
+		const data = await response.json().catch(() => null);
+		if (!response.ok) {
+			if (data && data.error)
+				showRouteBanner(data.error, 'error', 8000);
+			await refreshHumpExtraState();
+			return;
+		}
+		if (data)
+			applyHumpExtraState(data);
+	} catch (error) {
+		console.warn('Failed to update extra hump plan', error);
+	}
+}
+
+async function startHumpExtra() {
+	if (humpExtraBusy)
+		return;
+	if (!canStartHumpExtra()) {
+		showRouteBanner('Заполните путь начала, пути окончания и таблицу отцепов', 'error', 6000);
+		return;
+	}
+
+	humpExtraBusy = true;
+	renderHumpExtraPanel();
+	try {
+		const response = await fetch(new URL('/hump/extra/start', location), {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(humpExtraPlanPayload()),
+		});
+		const data = await response.json().catch(() => null);
+		if (!response.ok) {
+			showRouteBanner((data && data.error) || 'Не удалось начать роспуск', 'error', 10000);
+			await refreshHumpExtraState();
+			return;
+		}
+		if (data)
+			applyHumpExtraState(data);
+		if (humpExtraState && humpExtraState.active)
+			showRouteBanner('Дополнительный роспуск включён', 'ok', 3000);
+	} catch (error) {
+		showRouteBanner(`Не удалось начать роспуск: ${error.message}`, 'error', 8000);
+	} finally {
+		humpExtraBusy = false;
+		renderHumpExtraPanel();
+	}
+}
+
+async function stopHumpExtra() {
+	if (humpExtraBusy)
+		return;
+	humpExtraBusy = true;
+	renderHumpExtraPanel();
+	try {
+		const response = await fetch(new URL('/hump/extra/stop', location), {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: '{}',
+		});
+		const data = await response.json().catch(() => null);
+		if (!response.ok) {
+			showRouteBanner('Не удалось остановить роспуск', 'error', 6000);
+			return;
+		}
+		if (data)
+			applyHumpExtraState(data);
+		showRouteBanner('Дополнительный роспуск выключен', 'info', 3000);
+	} catch (error) {
+		showRouteBanner(`Не удалось остановить роспуск: ${error.message}`, 'error', 6000);
+	} finally {
+		humpExtraBusy = false;
+		renderHumpExtraPanel();
+	}
+}
+
+function toggleHumpExtraRun() {
+	if (humpExtraIsActive())
+		stopHumpExtra();
+	else
+		startHumpExtra();
+}
+
+async function refreshHumpExtraState() {
+	try {
+		const response = await fetch(new URL('/hump/extra', location));
+		if (!response.ok)
+			return;
+		applyHumpExtraState(await response.json());
+	} catch (error) {
+		console.warn('Failed to refresh extra hump state', error);
+	}
+}
+
+function applyHumpExtraState(data) {
+	if (!data || typeof data !== 'object')
+		return;
+
+	const signature = JSON.stringify([
+		data.active,
+		data.finished,
+		data.start,
+		data.destinations,
+		data.cuts,
+		data.currentCutId,
+		data.log,
+	]);
+	const needRender = signature !== humpExtraStateSignature;
+	humpExtraState = data;
+	humpExtraStateSignature = signature;
+
+	if (needRender) {
+		renderHumpExtraPanel();
+		updateHumpExtraHighlights();
+	} else {
+		renderHumpExtraStatus();
+		renderHumpExtraLog();
 	}
 }
 
@@ -1918,11 +2565,41 @@ const humpReverseTrainButton = document.getElementById('humpReverseTrainButton')
 if (humpReverseTrainButton !== null)
 	humpReverseTrainButton.addEventListener('click', reverseHumpAutoCuts);
 
+const humpExtraToggle = document.getElementById('humpExtraToggle');
+if (humpExtraToggle !== null)
+	humpExtraToggle.addEventListener('click', () => {
+		humpExtraOpen = !humpExtraOpen;
+		renderHumpExtraPanel();
+	});
+
+const humpExtraPickStartButton = document.getElementById('humpExtraPickStartButton');
+if (humpExtraPickStartButton !== null)
+	humpExtraPickStartButton.addEventListener('click', () => setHumpExtraPickMode(humpExtraPickMode === 'start' ? null : 'start'));
+
+const humpExtraPickDestButton = document.getElementById('humpExtraPickDestButton');
+if (humpExtraPickDestButton !== null)
+	humpExtraPickDestButton.addEventListener('click', () => setHumpExtraPickMode(humpExtraPickMode === 'dest' ? null : 'dest'));
+
+const humpExtraAddTailButton = document.getElementById('humpExtraAddTailButton');
+if (humpExtraAddTailButton !== null)
+	humpExtraAddTailButton.addEventListener('click', () => addHumpExtraCut(false));
+
+const humpExtraAddHeadButton = document.getElementById('humpExtraAddHeadButton');
+if (humpExtraAddHeadButton !== null)
+	humpExtraAddHeadButton.addEventListener('click', () => addHumpExtraCut(true));
+
+const humpExtraRunButton = document.getElementById('humpExtraRunButton');
+if (humpExtraRunButton !== null)
+	humpExtraRunButton.addEventListener('click', toggleHumpExtraRun);
+
 setTimeout(() => {
 	loadHumpSettings();
 	loadHumpAutoSettings();
+	loadHumpExtraSettings();
 	renderHumpPanel();
+	renderHumpExtraPanel();
 	refreshHumpState();
+	refreshHumpExtraState();
 	loadDestinationFiles().then(() => {
 		applyHumpDefaultMappings();
 		renderDestinationTable();
@@ -1930,7 +2607,10 @@ setTimeout(() => {
 	});
 }, 0);
 if (typeof tracksReady !== 'undefined' && tracksReady && typeof tracksReady.then === 'function')
-	tracksReady.then(() => updateHumpHighlights()).catch(() => {});
+	tracksReady.then(() => {
+		updateHumpHighlights();
+		updateHumpExtraHighlights();
+	}).catch(() => {});
 
 /////////////////////
 // route setting
@@ -2442,6 +3122,7 @@ sidebar.on('content', e => {
 	if (e.id === 'humpTab') {
 		loadDestinationFiles();
 		renderDestinationTable();
+		refreshHumpExtraState();
 	}
 });
 
@@ -2460,6 +3141,8 @@ let trainInfoRequestId = 0;
 
 function setTrainInfoMode(enabled) {
 	if (enabled) {
+		if (humpExtraPickMode !== null)
+			setHumpExtraPickMode(null);
 		if (humpTrainPickMode)
 			setHumpTrainPickMode(false);
 		if (humpPickMode !== null)
@@ -2630,7 +3313,7 @@ function hideRouteBanner() {
 // Virtual "held Shift": lets touch/mouse-only users select route endpoints
 // without keeping the keyboard key pressed.
 function updateRouteCursor() {
-	map.getContainer().classList.toggle('routeShiftOn', routeShiftMode || routeShiftKeyDown || handbrakeMode || handbrakeKeyDown || trainInfoMode || humpPickMode !== null || humpTrainPickMode);
+	map.getContainer().classList.toggle('routeShiftOn', routeShiftMode || routeShiftKeyDown || handbrakeMode || handbrakeKeyDown || trainInfoMode || humpPickMode !== null || humpExtraPickMode !== null || humpTrainPickMode);
 }
 
 function setRouteShiftMode(enabled) {
@@ -2676,6 +3359,8 @@ window.addEventListener('blur', () => {
 
 function toggleRouteShiftMode() {
 	const enabled = !routeShiftMode;
+	if (enabled && humpExtraPickMode !== null)
+		setHumpExtraPickMode(null);
 	if (enabled && humpTrainPickMode)
 		setHumpTrainPickMode(false);
 	if (enabled && humpPickMode !== null)
@@ -2698,6 +3383,8 @@ function toggleRouteShiftMode() {
 
 function toggleHandbrakeMode() {
 	handbrakeMode = !handbrakeMode;
+	if (handbrakeMode && humpExtraPickMode !== null)
+		setHumpExtraPickMode(null);
 	if (handbrakeMode && humpTrainPickMode)
 		setHumpTrainPickMode(false);
 	if (handbrakeMode && humpPickMode !== null)
@@ -2981,6 +3668,13 @@ function handleTrackSelection(trackId) {
 }
 
 map.on('click', e => {
+	if (humpExtraPickMode !== null) {
+		const extraTrackId = findTrackAt(e.latlng);
+		if (extraTrackId !== null)
+			handleHumpExtraTrackPick(extraTrackId);
+		return;
+	}
+
 	if (humpPickMode !== null) {
 		const humpTrackId = findTrackAt(e.latlng);
 		if (humpTrackId !== null)
@@ -3002,6 +3696,8 @@ document.addEventListener('keydown', e => {
 		return;
 	if (humpTrainPickMode)
 		setHumpTrainPickMode(false);
+	if (humpExtraPickMode !== null)
+		setHumpExtraPickMode(null);
 	if (humpPickMode !== null)
 		setHumpPickMode(null);
 	if (handbrakeMode)
@@ -4220,6 +4916,9 @@ function updateOnce() {
 						break;
 					case 'hump':
 						applyHumpState(data);
+						break;
+					case 'humpExtra':
+						applyHumpExtraState(data);
 						break;
 					default:
 						const segments = tag.split('-');

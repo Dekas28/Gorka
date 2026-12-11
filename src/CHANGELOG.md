@@ -13,16 +13,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cut queues, physical bogie clearance and full-entry completion wait.
 - Automatic hump mode driven by the "Таблица разметки" (station, mark, path)
   with a saved-marks file list and live train scan.
-- "Лог роспуска" at the bottom of the hump tab: planned cut size while the
+- "Лог роспуска" inside the main hump block: planned cut size while the
   cut is waiting/rolling, actual size once it has fully entered its track;
   blue = waiting, green = rolling, grey = entered. The log survives until a
-  new hump starts.
+  new hump starts and hides together with the hump block.
+- Auxiliary hump ("Расформирование (доп)"): a separate route-only hump that
+  can be used anywhere else on the map, with its own start track, destination
+  paths, cut table, status and log.
 - The hump table and log are synchronized for every connected dispatcher.
 - After a hump finishes the table and status information are cleared for all
   clients; the log remains.
 
 ### Changed
 
+- Hump and mark-table section headers use a larger, bolder font.
+- The main hump block is titled "Расформирование (основное)".
 - Hump table columns are equal width; headers shortened to "Кол-во вагонов"
   and "Назнач.".
 - Hump tab renamed controls: "Расформирование с пути", "Пути для

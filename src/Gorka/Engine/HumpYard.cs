@@ -9,6 +9,22 @@ using UnityEngine;
 namespace DvMod.Gorka
 {
 	/// <summary>
+	/// Two independent hump automation instances: the main yard hump and the
+	/// optional auxiliary hump used anywhere else on the map.
+	/// </summary>
+	public static class HumpYard
+	{
+		public static readonly HumpYardEngine Main = new HumpYardEngine("hump");
+		public static readonly HumpYardEngine Extra = new HumpYardEngine("humpExtra");
+
+		public static void Reset()
+		{
+			Main.Reset();
+			Extra.Reset();
+		}
+	}
+
+	/// <summary>
 	/// Hump yard automation: routes each cut of a pushed train to its destination
 	/// and throws the switches after the previous cut has cleared them.
 	///
@@ -18,12 +34,20 @@ namespace DvMod.Gorka
 	/// actual coupling and advances only when the whole coupled group has
 	/// cleared the switch.
 	/// </summary>
-	public static class HumpYard
+	public sealed class HumpYardEngine
 	{
 		private const float ClearanceMeters = 2.5f;
 		private const float TickIntervalSeconds = 0.05f;
 		private const float ClearDebounceSeconds = 0.12f;
 		private const int MaxCuts = 99;
+
+		/// <summary>Session update tag used by this instance.</summary>
+		public readonly string Tag;
+
+		public HumpYardEngine(string tag)
+		{
+			Tag = tag;
+		}
 
 		public sealed class HumpCut
 		{
@@ -91,27 +115,27 @@ namespace DvMod.Gorka
 			public HumpCut? Cut;
 		}
 
-		private static HumpPlan plan = new HumpPlan();
-		private static bool active;
-		private static bool finished;
-		private static bool activeExitAtIn;
-		private static string? lastError;
-		private static string? lastInfo;
-		private static string? lastHint;
-		private static string? lastStatus;
-		private static HumpCut? completingCut;
-		private static float lastTick;
-		private static readonly List<JunctionState> junctionStates = new List<JunctionState>();
-		private static readonly List<HumpCut> releasedQueueCuts = new List<HumpCut>();
-		private static readonly List<HumpLogEntry> humpLog = new List<HumpLogEntry>();
-		private static readonly Dictionary<string, RailTrack> tracksById = new Dictionary<string, RailTrack>(StringComparer.Ordinal);
-		private static readonly Dictionary<string, CarProgress> progress = new Dictionary<string, CarProgress>(StringComparer.Ordinal);
-		private static readonly HashSet<string> releasedGuids = new HashSet<string>(StringComparer.Ordinal);
+		private HumpPlan plan = new HumpPlan();
+		private bool active;
+		private bool finished;
+		private bool activeExitAtIn;
+		private string? lastError;
+		private string? lastInfo;
+		private string? lastHint;
+		private string? lastStatus;
+		private HumpCut? completingCut;
+		private float lastTick;
+		private readonly List<JunctionState> junctionStates = new List<JunctionState>();
+		private readonly List<HumpCut> releasedQueueCuts = new List<HumpCut>();
+		private readonly List<HumpLogEntry> humpLog = new List<HumpLogEntry>();
+		private readonly Dictionary<string, RailTrack> tracksById = new Dictionary<string, RailTrack>(StringComparer.Ordinal);
+		private readonly Dictionary<string, CarProgress> progress = new Dictionary<string, CarProgress>(StringComparer.Ordinal);
+		private readonly HashSet<string> releasedGuids = new HashSet<string>(StringComparer.Ordinal);
 
-		public static bool IsActive => active;
+		public bool IsActive => active;
 
 		/// <summary>Clears all state when the mod is disabled or the world unloads.</summary>
-		public static void Reset()
+		public void Reset()
 		{
 			active = false;
 			finished = false;
@@ -129,7 +153,7 @@ namespace DvMod.Gorka
 		}
 
 		/// <summary>Stops automation but keeps the remaining cuts for reference.</summary>
-		public static void Stop(string? reason = null)
+		public void Stop(string? reason = null)
 		{
 			if (!active && string.IsNullOrEmpty(reason))
 				return;
@@ -155,12 +179,12 @@ namespace DvMod.Gorka
 				lastInfo = "Роспуск остановлен.";
 			}
 			SetStatus(reason ?? "Роспуск остановлен.");
-			Sessions.AddTag("hump");
+			Sessions.AddTag(Tag);
 			Main.Log($"Hump stopped: {reason ?? "manual"}");
 		}
 
 		/// <summary>Stores an edited plan. While running only cuts may change.</summary>
-		public static (bool Ok, string? Error) SetPlan(JObject payload)
+		public (bool Ok, string? Error) SetPlan(JObject payload)
 		{
 			if (!ParsePlan(payload, out var parsed, out var parseError))
 				return (false, parseError);
@@ -229,12 +253,12 @@ namespace DvMod.Gorka
 			foreach (var cut in plan.Cuts)
 				Main.Log($"Hump plan updated: cut {cut.Number} -> {cut.TargetTrackId}");
 			Main.Log($"Hump plan updated: {plan.Cuts.Count} cuts remain");
-			Sessions.AddTag("hump");
+			Sessions.AddTag(Tag);
 			return (true, null);
 		}
 
 		/// <summary>Validates the plan, builds all routes and starts automation.</summary>
-		public static (bool Ok, string? Error) Start(JObject payload)
+		public (bool Ok, string? Error) Start(JObject payload)
 		{
 			if (active)
 				return (false, "Роспуск уже запущен.");
@@ -306,13 +330,13 @@ namespace DvMod.Gorka
 				return (true, null);
 
 			SetStatus($"Роспуск начат. Отцеп {plan.Cuts[0].Number} → {plan.Cuts[0].TargetTrackId}.");
-			Sessions.AddTag("hump");
+			Sessions.AddTag(Tag);
 			Main.Log($"Hump started: {plan.Cuts.Count} cuts, start {plan.StartTrackId}, exitAtIn={exitAtIn}");
 			return (true, null);
 		}
 
 		/// <summary>Called every frame from the main-thread updater.</summary>
-		public static void Tick()
+		public void Tick()
 		{
 			if (!active)
 				return;
@@ -333,7 +357,7 @@ namespace DvMod.Gorka
 			}
 		}
 
-		private static void TickInternal(float now)
+		private void TickInternal(float now)
 		{
 			if (!active)
 				return;
@@ -488,17 +512,17 @@ namespace DvMod.Gorka
 			}
 
 			if (switched || stateChanged || logChanged)
-				Sessions.AddTag("hump");
+				Sessions.AddTag(Tag);
 		}
 
-		private static void RebuildHumpLog()
+		private void RebuildHumpLog()
 		{
 			humpLog.Clear();
 			foreach (var cut in plan.Cuts)
 				humpLog.Add(NewLogEntry(cut));
 		}
 
-		private static void SyncHumpLog()
+		private void SyncHumpLog()
 		{
 			var planById = plan.Cuts.ToDictionary(cut => cut.Id, StringComparer.Ordinal);
 			humpLog.RemoveAll(entry => !planById.ContainsKey(entry.CutId)
@@ -524,12 +548,12 @@ namespace DvMod.Gorka
 			}
 		}
 
-		private static int PlannedCarsFor(HumpCut cut)
+		private int PlannedCarsFor(HumpCut cut)
 		{
 			return cut.PlannedCars > 0 ? cut.PlannedCars : cut.CarsCount;
 		}
 
-		private static HumpLogEntry NewLogEntry(HumpCut cut)
+		private HumpLogEntry NewLogEntry(HumpCut cut)
 		{
 			return new HumpLogEntry
 			{
@@ -543,7 +567,7 @@ namespace DvMod.Gorka
 			};
 		}
 
-		private static bool UpdateHumpLog()
+		private bool UpdateHumpLog()
 		{
 			bool changed = false;
 			foreach (var entry in humpLog)
@@ -599,7 +623,7 @@ namespace DvMod.Gorka
 			return changed;
 		}
 
-		private static List<TrainCar> BuildGroup(TrainCar head)
+		private List<TrainCar> BuildGroup(TrainCar head)
 		{
 			var group = new List<TrainCar>();
 			var trainset = head.trainset;
@@ -618,7 +642,7 @@ namespace DvMod.Gorka
 			return group;
 		}
 
-		private static void UpdateHint(TrainCar head, HumpCut cut)
+		private void UpdateHint(TrainCar head, HumpCut cut)
 		{
 			lastHint = null;
 			if (plan.Cuts.Count <= 1 || cut.LastCar == null)
@@ -633,7 +657,7 @@ namespace DvMod.Gorka
 			}
 		}
 
-		private static bool ProcessJunctions(float now)
+		private bool ProcessJunctions(float now)
 		{
 			bool changed = false;
 			foreach (var state in junctionStates)
@@ -742,7 +766,7 @@ namespace DvMod.Gorka
 			return changed;
 		}
 
-		private static void RebuildJunctionQueues()
+		private void RebuildJunctionQueues()
 		{
 			junctionStates.Clear();
 			var junctionByKey = new Dictionary<string, Junction>(StringComparer.Ordinal);
@@ -781,7 +805,7 @@ namespace DvMod.Gorka
 			}
 		}
 
-		private static List<(RailTrack Track, bool AtStart)> GetAdjacentTracks(Junction junction)
+		private List<(RailTrack Track, bool AtStart)> GetAdjacentTracks(Junction junction)
 		{
 			// Only the out branches are checked. The stem (inBranch) is where
 			// the *next* cut approaches from; its front bogie is often within
@@ -799,7 +823,7 @@ namespace DvMod.Gorka
 			return result;
 		}
 
-		private static List<(RailTrack Track, bool AtStart)> GetAllAdjacentTracks(Junction junction)
+		private List<(RailTrack Track, bool AtStart)> GetAllAdjacentTracks(Junction junction)
 		{
 			var result = new List<(RailTrack, bool)>();
 			if (junction.inBranch != null && junction.inBranch.track != null)
@@ -808,7 +832,7 @@ namespace DvMod.Gorka
 			return result;
 		}
 
-		private static bool IsJunctionClear(JunctionState state)
+		private bool IsJunctionClear(JunctionState state)
 		{
 			foreach (var (track, atStart) in state.Adjacent)
 			{
@@ -847,7 +871,7 @@ namespace DvMod.Gorka
 		/// fouling zone. Unlike <see cref="IsJunctionClear"/> this looks at the
 		/// cut's own cars, so the next cut waiting on the stem does not block it.
 		/// </summary>
-		private static bool CutClearedJunction(HumpCut cut, JunctionState state)
+		private bool CutClearedJunction(HumpCut cut, JunctionState state)
 		{
 			if (cut.Cars.Count == 0)
 				return false;
@@ -887,7 +911,7 @@ namespace DvMod.Gorka
 			return true;
 		}
 
-		private static int FindBranchIndex(Junction junction, string branchTrackId)
+		private int FindBranchIndex(Junction junction, string branchTrackId)
 		{
 			if (junction.outBranches == null)
 				return -1;
@@ -902,7 +926,7 @@ namespace DvMod.Gorka
 			return -1;
 		}
 
-		private static List<TrainCar> GetRemainingCars()
+		private List<TrainCar> GetRemainingCars()
 		{
 			var result = new List<TrainCar>();
 			var registry = TrainCarRegistry.Instance;
@@ -917,7 +941,7 @@ namespace DvMod.Gorka
 			return result;
 		}
 
-		private static bool IsCutCar(TrainCar? car)
+		private bool IsCutCar(TrainCar? car)
 		{
 			if (car == null)
 				return false;
@@ -928,7 +952,7 @@ namespace DvMod.Gorka
 			return !releasedGuids.Contains(car.CarGUID);
 		}
 
-		private static List<TrainCar> FindHeadCandidates(HumpCut cut, List<TrainCar> remaining)
+		private List<TrainCar> FindHeadCandidates(HumpCut cut, List<TrainCar> remaining)
 		{
 			if (cut.Cars.Count > 0)
 			{
@@ -949,7 +973,7 @@ namespace DvMod.Gorka
 			return candidates;
 		}
 
-		private static bool IsOnTrack(TrainCar car, string trackId)
+		private bool IsOnTrack(TrainCar car, string trackId)
 		{
 			if (string.IsNullOrEmpty(trackId))
 				return false;
@@ -966,7 +990,7 @@ namespace DvMod.Gorka
 			return false;
 		}
 
-		private static bool IsCutFullyOnTarget(HumpCut cut)
+		private bool IsCutFullyOnTarget(HumpCut cut)
 		{
 			if (cut.Cars.Count == 0)
 				return false;
@@ -981,7 +1005,7 @@ namespace DvMod.Gorka
 			return true;
 		}
 
-		private static TrainCar? FindHeadCar(List<TrainCar> cars, HumpCut cut)
+		private TrainCar? FindHeadCar(List<TrainCar> cars, HumpCut cut)
 		{
 			if (cars.Count == 0)
 				return null;
@@ -1004,7 +1028,7 @@ namespace DvMod.Gorka
 				.FirstOrDefault();
 		}
 
-		private static TrainCar? FindLastCar(List<TrainCar> group, TrainCar head)
+		private TrainCar? FindLastCar(List<TrainCar> group, TrainCar head)
 		{
 			if (group.Count == 0)
 				return null;
@@ -1043,7 +1067,7 @@ namespace DvMod.Gorka
 			return last;
 		}
 
-		private static CarProgress GetProgress(TrainCar car, HumpCut cut)
+		private CarProgress GetProgress(TrainCar car, HumpCut cut)
 		{
 			if (!progress.TryGetValue(car.CarGUID, out var stored))
 			{
@@ -1094,7 +1118,7 @@ namespace DvMod.Gorka
 			return stored;
 		}
 
-		private static float DistanceToFirstJunction(TrainCar car, HumpCut cut)
+		private float DistanceToFirstJunction(TrainCar car, HumpCut cut)
 		{
 			var junction = cut.FirstJunction;
 			if (junction == null)
@@ -1110,21 +1134,21 @@ namespace DvMod.Gorka
 			}
 		}
 
-		private static Junction? ResolveFirstJunction(HumpCut cut)
+		private Junction? ResolveFirstJunction(HumpCut cut)
 		{
 			return cut.Changes.FirstOrDefault()?.Junction;
 		}
 
-		private static void SetStatus(string status)
+		private void SetStatus(string status)
 		{
 			if (string.Equals(lastStatus, status, StringComparison.Ordinal))
 				return;
 			lastStatus = status;
 			Main.DebugLog($"Hump: {status}");
-			Sessions.AddTag("hump");
+			Sessions.AddTag(Tag);
 		}
 
-		private static bool BuildRoutes(
+		private bool BuildRoutes(
 			RailTrack start,
 			List<string> targets,
 			out bool exitAtIn,
@@ -1185,7 +1209,7 @@ namespace DvMod.Gorka
 			return true;
 		}
 
-		private static bool BuildCutRoute(HumpCut cut, bool exitAtIn, out string? error)
+		private bool BuildCutRoute(HumpCut cut, bool exitAtIn, out string? error)
 		{
 			EnsureTrackMap();
 			if (string.IsNullOrEmpty(plan.StartTrackId)
@@ -1208,7 +1232,7 @@ namespace DvMod.Gorka
 			return true;
 		}
 
-		private static void ApplyRoute(HumpCut cut, HumpRouting.Route route)
+		private void ApplyRoute(HumpCut cut, HumpRouting.Route route)
 		{
 			cut.Route = route;
 			cut.RouteIndex = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -1221,7 +1245,7 @@ namespace DvMod.Gorka
 			cut.FirstJunction = route.Changes.Count > 0 ? route.Changes[0].Junction : null;
 		}
 
-		private static void EnsureTrackMap()
+		private void EnsureTrackMap()
 		{
 			try
 			{
@@ -1241,7 +1265,7 @@ namespace DvMod.Gorka
 			}
 		}
 
-		private static bool ParsePlan(JObject payload, out HumpPlan parsed, out string? error)
+		private bool ParsePlan(JObject payload, out HumpPlan parsed, out string? error)
 		{
 			parsed = new HumpPlan();
 			error = null;
@@ -1292,7 +1316,7 @@ namespace DvMod.Gorka
 		}
 
 		/// <summary>Debug helper: physical and logic connections of one track.</summary>
-		public static JObject GetDebugJson(string trackId)
+		public JObject GetDebugJson(string trackId)
 		{
 			EnsureTrackMap();
 			if (!tracksById.TryGetValue(trackId, out var track))
@@ -1315,7 +1339,7 @@ namespace DvMod.Gorka
 		}
 
 		/// <summary>Debug helper: directed routes from one track to another.</summary>
-		public static JObject GetRouteDebugJson(string startTrackId, string goalTrackId)
+		public JObject GetRouteDebugJson(string startTrackId, string goalTrackId)
 		{
 			EnsureTrackMap();
 			var result = new JObject();
@@ -1350,7 +1374,7 @@ namespace DvMod.Gorka
 			return result;
 		}
 
-		private static JObject RouteJson(HumpRouting.Route route)
+		private JObject RouteJson(HumpRouting.Route route)
 		{
 			return new JObject(
 				new JProperty("length", Math.Round(route.Length, 1)),
@@ -1362,7 +1386,7 @@ namespace DvMod.Gorka
 					new JProperty("exitTrack", c.ExitTrackId))))));
 		}
 
-		private static JObject DescribeEnd(RailTrack track, bool inEnd)
+		private JObject DescribeEnd(RailTrack track, bool inEnd)
 		{
 			var junction = inEnd ? track.inJunction : track.outJunction;
 			var result = new JObject(
@@ -1414,7 +1438,7 @@ namespace DvMod.Gorka
 		/// and returns them in the order from the head (closest to the start
 		/// track) to the rear. The frontend groups consecutive cars by destination.
 		/// </summary>
-		public static JObject ScanTrain(string guid, string startTrackId, string toTrackId)
+		public JObject ScanTrain(string guid, string startTrackId, string toTrackId)
 		{
 			var registry = TrainCarRegistry.Instance;
 			if (registry == null)
@@ -1492,7 +1516,7 @@ namespace DvMod.Gorka
 				new JProperty("firstJunction", firstJunction != null ? Junctions.JunctionKey(firstJunction) : null));
 		}
 
-		private static bool IsFreightCar(TrainCar? car)
+		private bool IsFreightCar(TrainCar? car)
 		{
 			if (car == null)
 				return false;
@@ -1503,7 +1527,7 @@ namespace DvMod.Gorka
 			return true;
 		}
 
-		private static float DistanceToPoint(TrainCar car, Vector3 point)
+		private float DistanceToPoint(TrainCar car, Vector3 point)
 		{
 			try
 			{
@@ -1516,7 +1540,7 @@ namespace DvMod.Gorka
 			}
 		}
 
-		public static JObject GetStateJson()		{
+		public JObject GetStateJson()		{
 			var cutsJson = new JArray();
 			foreach (var cut in plan.Cuts)
 			{
@@ -1604,6 +1628,7 @@ namespace DvMod.Gorka
 			}
 
 			return new JObject(
+				new JProperty("kind", Tag),
 				new JProperty("active", active),
 				new JProperty("finished", finished),
 				new JProperty("start", plan.StartTrackId),
