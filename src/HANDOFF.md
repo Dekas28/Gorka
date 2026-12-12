@@ -8,14 +8,14 @@
 ## 1. Что это
 
 **Gorka** — форк мода Remote Dispatch для Derail Valley (игра Build 99).
-Версия 0.1.2, автор форка — Dekas. Форк от Remote Dispatch 2.10 (коммит `d47e903`).
+Версия 0.1.3, автор форка — Dekas. Форк от Remote Dispatch 2.10 (коммит `d47e903`).
 
 Мод поднимает HTTP-сервер внутри игры и отдаёт веб-карту диспетчера:
 вагоны, стрелки, маршруты, заказы, разметку назначения, информацию о поезде.
 
 Отличия от исходного Remote Dispatch:
 
-| Параметр | Remote Dispatch 2.10 | Gorka 0.1.2 |
+| Параметр | Remote Dispatch 2.10 | Gorka 0.1.3 |
 |---|---|---|
 | `info.json` → `Id` | `RemoteDispatch` | `Gorka` |
 | `DisplayName` | `Remote Dispatch` | `Gorka` |

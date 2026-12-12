@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.3] - 2026-12-12
+
+### Added
+
+- Click a cut row during a run to make it current; all cuts above it are
+  treated as already passed and turn grey in the log.
+- Entry speed in km/h is shown in the log for cuts that have fully entered
+  their destination track.
+- Frontend responses are sent with `no-cache` headers so a mod update does
+  not leave an old `main.js`/`style.css` in the browser.
+
+### Fixed
+
+- Auxiliary hump log now lays out vertically instead of squeezing its title.
+- Auxiliary hump table columns, "Добавить"/"В голову" buttons and run button
+  now match the main hump.
+- Auxiliary hump shows a hint that it is route-only and does not use the
+  marks table.
+- Switch timing: shorter cut clearance/debounce and a final clearance check
+  before throwing, so switches are set earlier between close cuts.
+
 ## [0.1.2] - 2026-12-11
 
 ### Added

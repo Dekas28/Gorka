@@ -2,7 +2,7 @@
   "Id": "Gorka",
   "DisplayName": "Gorka",
   "Author": "Dekas",
-  "Version": "0.1.2",
+  "Version": "0.1.3",
   "AssemblyName": "Gorka.dll",
   "EntryMethod": "DvMod.Gorka.Main.Load",
   "LoadAfter": [ "PersistentJobsMod" ],
