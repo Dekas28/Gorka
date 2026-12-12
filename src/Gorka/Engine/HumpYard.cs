@@ -63,6 +63,7 @@ namespace DvMod.Gorka
 			public Junction? FirstJunction;
 			public bool WasAssigned;
 			public int PlannedCars;
+			public float PlannedLength;
 			public int CarsCount;
 			public string Destination = string.Empty;
 			public List<string> PlannedGuids = new List<string>();
@@ -115,6 +116,7 @@ namespace DvMod.Gorka
 			public string Track = string.Empty;
 			public string Destination = string.Empty;
 			public float? Speed;
+			public int? ConditionalCars;
 			public string State = "waiting";
 			public HumpCut? Cut;
 		}
@@ -620,6 +622,26 @@ namespace DvMod.Gorka
 			return cut.PlannedCars > 0 ? cut.PlannedCars : cut.CarsCount;
 		}
 
+		private int? ConditionalCarsFor(HumpCut cut)
+		{
+			float length = 0f;
+			if (cut.Cars.Count > 0)
+			{
+				foreach (var car in cut.Cars)
+				{
+					if (car != null)
+						length += car.InterCouplerDistance;
+				}
+			}
+			if (length <= 0f)
+				length = cut.PlannedLength;
+			if (length <= 0f)
+				return null;
+
+			float standard = Math.Max(1f, Main.settings.standardCarLength);
+			return (int)Math.Round(length / standard);
+		}
+
 		private HumpLogEntry NewLogEntry(HumpCut cut)
 		{
 			return new HumpLogEntry
@@ -629,6 +651,7 @@ namespace DvMod.Gorka
 				Cars = PlannedCarsFor(cut),
 				Track = cut.TargetTrackId,
 				Destination = cut.Destination,
+				ConditionalCars = ConditionalCarsFor(cut),
 				State = "waiting",
 				Cut = cut,
 			};
@@ -656,6 +679,13 @@ namespace DvMod.Gorka
 				if (!string.Equals(entry.Destination, cut.Destination, StringComparison.Ordinal))
 				{
 					entry.Destination = cut.Destination;
+					changed = true;
+				}
+
+				int? conditionalCars = ConditionalCarsFor(cut);
+				if (entry.ConditionalCars != conditionalCars)
+				{
+					entry.ConditionalCars = conditionalCars;
 					changed = true;
 				}
 
@@ -1389,6 +1419,7 @@ namespace DvMod.Gorka
 							Number = cutObject["number"]?.Value<int>() ?? index,
 							TargetTrackId = cutObject["track"]?.Value<string>()?.Trim() ?? string.Empty,
 							PlannedCars = cutObject["cars"]?.Value<int>() ?? cutObject["carsCount"]?.Value<int>() ?? 0,
+							PlannedLength = cutObject["length"]?.Value<float>() ?? 0f,
 							Destination = cutObject["destination"]?.Value<string>()?.Trim() ?? string.Empty,
 						};
 						if (cutObject["guids"] is JArray guidsArray)
@@ -1608,7 +1639,8 @@ namespace DvMod.Gorka
 					new JProperty("guid", freightCar.CarGUID),
 					new JProperty("id", freightCar.ID),
 					new JProperty("destination", job?.chainData?.chainDestinationYardId),
-					new JProperty("jobId", job?.ID)));
+					new JProperty("jobId", job?.ID),
+					new JProperty("length", freightCar.InterCouplerDistance)));
 			}
 
 			return new JObject(
@@ -1649,6 +1681,7 @@ namespace DvMod.Gorka
 					new JProperty("number", cut.Number),
 					new JProperty("track", cut.TargetTrackId),
 					new JProperty("cars", PlannedCarsFor(cut)),
+					new JProperty("conditionalCars", ConditionalCarsFor(cut)),
 					new JProperty("destination", cut.Destination)));
 			}
 
@@ -1725,6 +1758,7 @@ namespace DvMod.Gorka
 					new JProperty("track", entry.Track),
 					new JProperty("destination", entry.Destination),
 					new JProperty("speed", entry.Speed),
+					new JProperty("conditionalCars", entry.ConditionalCars),
 					new JProperty("state", entry.State)));
 			}
 

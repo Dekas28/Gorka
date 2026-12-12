@@ -9,10 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Setting for the standard (conditional) car length, default **13.3 m**, used
+  by KZP and the train info "length" column.
 - KZP tab: graphical track occupancy control for the main hump destination
-  tracks. Shows free car capacity to the nearest cut and to the middle of the
-  track, current cars and track capacity, with a grey/red car diagram. Click a
-  row to zoom to the track; tracks are highlighted on the map while open.
+  tracks. Shows free conditional cars to the nearest cut, physical
+  (conditional) cars on the track, and track capacity in conditional cars,
+  with a grey/red car diagram and a colour legend. The KZP button is in the
+  main hump block; it does not highlight tracks on the map.
+- Train info: "Считать условную длину" checkbox switches the length column
+  between metres and conditional cars.
+- Automatic hump table shows the cut size in conditional cars in parentheses:
+  `2 (3 усл.)`.
 
 ## [0.1.3] - 2026-12-12
 

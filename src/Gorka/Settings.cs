@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using UnityEngine;
 using UnityModManagerNet;
@@ -14,6 +15,9 @@ namespace DvMod.Gorka
         public FeatureFlags featureFlags = new FeatureFlags();
         public bool showUndiscoveredLocomotives = false;
         public bool enableLogging = false;
+        public float standardCarLength = 13.3f;
+
+        private string? standardCarLengthText;
 
         public readonly string? version = Main.mod?.Info.Version;
 
@@ -54,6 +58,17 @@ namespace DvMod.Gorka
             }
 
             enableLogging = GUILayout.Toggle(enableLogging, "Enable logging");
+
+            GUILayout.Label("Условная длина вагона, м (КЗП и длина состава)");
+            if (standardCarLengthText == null)
+                standardCarLengthText = standardCarLength.ToString("0.0", CultureInfo.InvariantCulture);
+            standardCarLengthText = GUILayout.TextField(standardCarLengthText, maxLength: 6);
+            if (float.TryParse(standardCarLengthText, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedLength)
+                || float.TryParse(standardCarLengthText, NumberStyles.Float, CultureInfo.CurrentCulture, out parsedLength))
+            {
+                if (parsedLength >= 5f && parsedLength <= 30f)
+                    standardCarLength = parsedLength;
+            }
 
             featureFlags.Draw();
 

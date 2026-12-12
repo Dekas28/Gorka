@@ -126,6 +126,10 @@ namespace DvMod.Gorka
 				else
 					RenderEmpty(context, 500);
 				break;
+			case "settings":
+				Render200(context, new JObject(
+					new JProperty("standardCarLength", Main.settings.standardCarLength)));
+				break;
 			case "res":
 #if DEBUG
 				Main.Log("/res endpoint hit");

@@ -836,6 +836,7 @@ sidebar.addPanel({
 					<button id="humpPickDestButton" type="button" class="humpActionButton">Пути для расформирования.</button>
 					<div id="humpDestList" class="humpDestList"></div>
 				</div>
+				<button id="kzpOpenButton" type="button" class="humpActionButton kzpOpenButton" title="Контроль заполнения путей">КЗП — контроль заполнения путей</button>
 				<div id="humpModeRow" class="humpModeRow">
 					<button id="humpModeRouteButton" type="button" class="humpModeButton humpModeActive">Маршрутный</button>
 					<button id="humpModeAutoButton" type="button" class="humpModeButton">Автоматический</button>
@@ -899,19 +900,30 @@ sidebar.addPanel({
 });
 
 // KZP: track occupancy control for the hump yard destination tracks.
-// The tab is a button: it toggles a graphical overlay on the map.
-sidebar.addPanel({
-	id: 'kzpTab',
-	tab: '<i class="fas fa-ruler-combined"></i>',
-	title: 'КЗП',
-	button: toggleKzpPanel,
-});
+// The button lives in the main hump block; it toggles a graphical map overlay.
 
 /////////////////////
 // hump yard
 
 const HUMP_STORAGE_KEY = 'gorka.hump.v1';
 const HUMP_AUTO_STORAGE_KEY = 'gorka.hump.auto.v1';
+let standardCarLength = 13.3;
+
+async function refreshStandardCarLength() {
+	try {
+		const response = await fetch(new URL('/settings', location));
+		if (!response.ok)
+			return standardCarLength;
+		const data = await response.json();
+		const value = Number(data && data.standardCarLength);
+		if (Number.isFinite(value) && value >= 5 && value <= 30)
+			standardCarLength = value;
+	} catch (error) {
+		console.warn('Failed to read standard car length', error);
+	}
+	return standardCarLength;
+}
+
 let humpPlan = { start: null, destinations: [], cuts: [] };
 let humpState = null;
 let humpStateSignature = '';
@@ -2309,7 +2321,6 @@ function applyHumpExtraState(data) {
 // KZP: track occupancy control (free distance to the nearest car)
 
 let kzpActive = false;
-const kzpLayers = [];
 
 const kzpOverlay = document.createElement('div');
 kzpOverlay.id = 'kzpOverlay';
@@ -2320,6 +2331,11 @@ kzpOverlay.innerHTML = `<div class="kzpOverlayHeader">
 <div id="kzpSource" class="kzpSource"></div>
 <div id="kzpHint" class="kzpHint"></div>
 <div id="kzpGraph" class="kzpGraph"></div>
+<div class="kzpLegend">
+	<div><span class="kzpLegendFree">Фиолетовым</span> — сколько условных вагонов ещё влезет до ближайших вагонов.</div>
+	<div><span class="kzpLegendCars">Жёлтым</span> — вагонов на пути: физических (условных).</div>
+	<div><span class="kzpLegendTotal">Серым</span> — сколько условных вагонов всего может уместиться на путь.</div>
+</div>
 <div id="kzpFooter" class="kzpFooter"></div>`;
 kzpOverlay.style.display = 'none';
 document.body.appendChild(kzpOverlay);
@@ -2327,16 +2343,18 @@ document.body.appendChild(kzpOverlay);
 function toggleKzpPanel() {
 	kzpActive = !kzpActive;
 	kzpOverlay.style.display = kzpActive ? 'block' : 'none';
-	const tab = document.querySelector('.leaflet-sidebar-tabs a[href="#kzpTab"]');
-	if (tab !== null)
-		tab.parentElement.classList.toggle('kzpActive', kzpActive);
+	const button = document.getElementById('kzpOpenButton');
+	if (button !== null)
+		button.classList.toggle('humpActionActive', kzpActive);
 	if (kzpActive) {
 		renderKzp();
-		fitKzpView();
-	} else {
-		clearKzpHighlights();
+		refreshStandardCarLength().then(renderKzp);
 	}
 }
+
+const kzpOpenButton = document.getElementById('kzpOpenButton');
+if (kzpOpenButton !== null)
+	kzpOpenButton.addEventListener('click', toggleKzpPanel);
 
 const kzpCloseButton = document.getElementById('kzpCloseButton');
 if (kzpCloseButton !== null)
@@ -2453,11 +2471,10 @@ function kzpTrackData(trackId) {
 	const free = Math.max(0, Math.min(total, nearest));
 	const occupied = Math.max(0, total - free);
 	const percent = total > 0 ? Math.min(100, occupied / total * 100) : 0;
-	const averageLength = cars.length > 0 ? totalCarLength / cars.length : 15;
-	const freeCars = Math.floor(free / averageLength);
-	const totalCapacity = Math.floor(total / averageLength);
-	const middleFree = Math.min(free, total / 2);
-	const middleCars = Math.floor(middleFree / averageLength);
+	const standard = Math.max(1, standardCarLength);
+	const freeCars = Math.floor(free / standard);
+	const totalCapacity = Math.floor(total / standard);
+	const conditionalCars = Math.round(totalCarLength / standard);
 
 	return {
 		trackId: trackId,
@@ -2468,51 +2485,12 @@ function kzpTrackData(trackId) {
 		percent: percent,
 		count: cars.length,
 		cars: cars,
-		averageLength: averageLength,
 		freeCars: freeCars,
-		middleCars: middleCars,
+		conditionalCars: conditionalCars,
 		totalCapacity: totalCapacity,
 	};
 }
 
-function kzpColor(percent, free) {
-	if (percent >= 85 || free <= 15)
-		return '#ff6b6b';
-	if (percent >= 60 || free <= 40)
-		return '#ffbf47';
-	return '#3ddc97';
-}
-
-function kzpClass(percent, free) {
-	if (percent >= 85 || free <= 15)
-		return 'kzpHigh';
-	if (percent >= 60 || free <= 40)
-		return 'kzpMid';
-	return 'kzpLow';
-}
-
-function clearKzpHighlights() {
-	for (const layer of kzpLayers)
-		map.removeLayer(layer);
-	kzpLayers.length = 0;
-}
-
-function updateKzpHighlights(rows) {
-	clearKzpHighlights();
-	if (!kzpActive)
-		return;
-
-	for (const row of rows) {
-		const coords = trackCoordinates.get(row.trackId);
-		if (!Array.isArray(coords) || coords.length < 2)
-			continue;
-
-		const color = kzpColor(row.percent, row.free);
-		const line = L.polyline(coords, { color: color, weight: 5, opacity: 0.85 });
-		line.addTo(map);
-		kzpLayers.push(line);
-	}
-}
 
 function renderKzp() {
 	const graph = document.getElementById('kzpGraph');
@@ -2539,7 +2517,6 @@ function renderKzp() {
 		}
 		if (footer !== null)
 			footer.textContent = '';
-		clearKzpHighlights();
 		return;
 	}
 
@@ -2558,14 +2535,13 @@ function renderKzp() {
 			hint.style.display = 'block';
 			hint.textContent = 'Пути ещё не загружены. Подождите загрузку карты.';
 		}
-		clearKzpHighlights();
 		return;
 	}
 
 	for (const row of rows) {
 		const item = document.createElement('div');
 		item.className = 'kzpItem';
-		item.title = `Свободно ${row.freeCars} ваг. (${Math.round(row.free)} м) · до середины ${row.middleCars} · на пути ${row.count} · всего ${row.totalCapacity}`;
+		item.title = `Свободно ${row.freeCars} усл. · на пути ${row.count} физ. (${row.conditionalCars} усл.) · всего ${row.totalCapacity} усл.`;
 		item.addEventListener('click', () => {
 			const coords = trackCoordinates.get(row.trackId);
 			if (Array.isArray(coords) && coords.length >= 2)
@@ -2585,13 +2561,6 @@ function renderKzp() {
 		const bar = document.createElement('div');
 		bar.className = 'kzpBar';
 		barWrap.appendChild(bar);
-		const middleLine = document.createElement('div');
-		middleLine.className = 'kzpBarMiddle';
-		barWrap.appendChild(middleLine);
-		const middleLabel = document.createElement('span');
-		middleLabel.className = 'kzpBarMiddleCars';
-		middleLabel.textContent = row.middleCars;
-		barWrap.appendChild(middleLabel);
 		for (const car of row.cars) {
 			const segment = document.createElement('div');
 			segment.className = 'kzpBarCar';
@@ -2602,7 +2571,7 @@ function renderKzp() {
 
 		const count = document.createElement('span');
 		count.className = 'kzpCars';
-		count.textContent = row.count;
+		count.textContent = `${row.count} (${row.conditionalCars} усл.)`;
 
 		const capacity = document.createElement('span');
 		capacity.className = 'kzpCapacity';
@@ -2613,27 +2582,7 @@ function renderKzp() {
 	}
 
 	if (footer !== null)
-		footer.textContent = 'Слева — свободно вагонов до ближайшего; над серединой — до середины пути; справа — вагонов на пути и ёмкость пути. Пути берутся из «Расформирования (основное)».';
-
-	updateKzpHighlights(rows);
-}
-
-function fitKzpView() {
-	const destinations = humpDisplayDestinations();
-	const bounds = L.latLngBounds([]);
-	for (const trackId of destinations) {
-		const coords = trackCoordinates.get(trackId);
-		if (Array.isArray(coords)) {
-			for (const point of coords)
-				bounds.extend(point);
-		}
-	}
-	if (bounds.isValid())
-		map.fitBounds(bounds, {
-			paddingTopLeft: [330, 30],
-			paddingBottomRight: [40, 60],
-			maxZoom: 16,
-		});
+		footer.textContent = 'Пути берутся из «Расформирования (основное)».';
 }
 
 function loadHumpAutoSettings() {
@@ -2739,6 +2688,7 @@ function renderHumpAutoTable() {
 			id: entry.id,
 			number: entry.number,
 			carsCount: entry.cars,
+			conditionalCars: entry.conditionalCars,
 			track: entry.track,
 			destination: entry.destination || '',
 		}));
@@ -2785,7 +2735,10 @@ function renderHumpAutoTable() {
 			trackCell.className = 'humpAutoMissing';
 
 		const countCell = document.createElement('td');
-		countCell.textContent = cut.carsCount;
+		const conditionalCars = cut.conditionalCars;
+		countCell.textContent = (conditionalCars !== null && conditionalCars !== undefined && conditionalCars !== '')
+			? `${cut.carsCount} (${conditionalCars} усл.)`
+			: cut.carsCount;
 
 		const destinationCell = document.createElement('td');
 		destinationCell.textContent = cut.destination || '—';
@@ -2819,15 +2772,19 @@ function refreshHumpAutoCuts() {
 
 	humpAutoAllCuts = cuts;
 	const ordered = humpAutoReversed ? [...cuts].reverse() : cuts;
-	humpAutoCuts = ordered.map((cut, index) => ({
-		id: cut.id,
-		number: index + 1,
-		destination: cut.destination,
-		carsCount: cut.cars.length,
-		cars: cut.cars,
-		mark: marks[cut.destination] || '',
-		track: humpStationPaths[cut.destination] || '',
-	}));
+	humpAutoCuts = ordered.map((cut, index) => {
+		const length = cut.cars.reduce((sum, car) => sum + (Number(car.length) || 0), 0);
+		return {
+			id: cut.id,
+			number: index + 1,
+			destination: cut.destination,
+			carsCount: cut.cars.length,
+			conditionalCars: Math.round(length / standardCarLength),
+			cars: cut.cars,
+			mark: marks[cut.destination] || '',
+			track: humpStationPaths[cut.destination] || '',
+		};
+	});
 }
 
 function setHumpMode(mode) {
@@ -2913,6 +2870,9 @@ function humpAutoPlanPayload() {
 			number: cut.number,
 			track: cut.track,
 			cars: cut.carsCount,
+			length: Array.isArray(cut.cars)
+				? cut.cars.reduce((sum, car) => sum + (Number(car && car.length) || 0), 0)
+				: 0,
 			destination: cut.destination || '',
 			guids: Array.isArray(cut.cars)
 				? cut.cars.map(car => car && car.guid).filter(guid => typeof guid === 'string' && guid.length > 0)
@@ -3006,6 +2966,7 @@ setTimeout(() => {
 	loadHumpSettings();
 	loadHumpAutoSettings();
 	loadHumpExtraSettings();
+	refreshStandardCarLength();
 	renderHumpPanel();
 	renderHumpExtraPanel();
 	refreshHumpState();
@@ -3023,8 +2984,6 @@ if (typeof tracksReady !== 'undefined' && tracksReady && typeof tracksReady.then
 		updateHumpExtraHighlights();
 		if (kzpActive)
 			renderKzp();
-		if (kzpActive)
-			fitKzpView();
 	}).catch(() => {});
 
 /////////////////////
@@ -3041,6 +3000,14 @@ let routeShiftKeyDown = false;
 let handbrakeMode = false;
 let handbrakeKeyDown = false;
 let trainInfoMode = false;
+const TRAIN_INFO_CONDITIONAL_KEY = 'gorka.traininfo.conditional.v1';
+let trainInfoConditional = false;
+let trainInfoLastData = null;
+try {
+	trainInfoConditional = localStorage.getItem(TRAIN_INFO_CONDITIONAL_KEY) === '1';
+} catch (error) {
+	console.warn('Failed to load train info setting', error);
+}
 
 // Put the Shift-mode button into the sidebar tab strip itself (between the
 // Loco control and Settings tabs). The sidebar API's "button" tab opens a
@@ -3069,8 +3036,9 @@ sidebar.addPanel({
 	pane: `<div id="trainInfoPane">
 		<button id="trainInfoCalculateButton" type="button">Рассчитать</button>
 		<div id="trainInfoHint">Нажмите «Рассчитать», затем выберите вагон на карте. Локомотивы не учитываются.</div>
+		<label id="trainInfoConditionalLabel"><input id="trainInfoConditionalToggle" type="checkbox"> Считать условную длину</label>
 		<table id="trainInfoTable">
-			<thead><tr><th>Назн</th><th>Кол-во в.</th><th>Масса</th><th>Длина</th><th>Стоим.</th></tr></thead>
+			<thead><tr><th>Назн</th><th>Кол-во в.</th><th>Масса</th><th id="trainInfoLengthHeader">Длина</th><th>Стоим.</th></tr></thead>
 			<tbody id="trainInfoTableBody"></tbody>
 		</table>
 	</div>`,
@@ -3584,6 +3552,13 @@ function setTrainInfoMode(enabled) {
 			: 'Нажмите «Рассчитать», затем выберите вагон на карте. Локомотивы не учитываются.';
 	}
 
+	if (enabled) {
+		refreshStandardCarLength().then(() => {
+			if (trainInfoLastData !== null)
+				renderTrainInfo(trainInfoLastData);
+		});
+	}
+
 	updateRouteCursor();
 }
 
@@ -3595,6 +3570,13 @@ function formatTrainInfoNumber(value, currency) {
 	const number = typeof value === 'number' && Number.isFinite(value) ? value : 0;
 	const formatted = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 }).format(number);
 	return currency ? `$${formatted}` : formatted;
+}
+
+function formatTrainInfoLength(value) {
+	if (!trainInfoConditional)
+		return formatTrainInfoNumber(value, false);
+	const number = (typeof value === 'number' && Number.isFinite(value) ? value : 0) / Math.max(1, standardCarLength);
+	return new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 }).format(number);
 }
 
 function trainInfoCell(text, className) {
@@ -3613,7 +3595,7 @@ function appendTrainInfoRow(body, station, count, mass, length, value, className
 		trainInfoCell(station, 'trainInfoStation'),
 		trainInfoCell(formatTrainInfoNumber(count, false)),
 		trainInfoCell(formatTrainInfoNumber(mass, false)),
-		trainInfoCell(formatTrainInfoNumber(length, false)),
+		trainInfoCell(formatTrainInfoLength(length)),
 		trainInfoCell(formatTrainInfoNumber(value, true)));
 	body.appendChild(row);
 }
@@ -3623,7 +3605,12 @@ function renderTrainInfo(data) {
 	if (!body)
 		return;
 
+	trainInfoLastData = data;
 	body.innerHTML = '';
+
+	const lengthHeader = document.getElementById('trainInfoLengthHeader');
+	if (lengthHeader !== null)
+		lengthHeader.textContent = trainInfoConditional ? 'Длина, усл.' : 'Длина';
 
 	const rows = data && Array.isArray(data.rows) ? data.rows : [];
 	for (const row of rows)
@@ -3671,6 +3658,21 @@ function calculateTrainInfo(carId) {
 const trainInfoCalculateButton = document.getElementById('trainInfoCalculateButton');
 if (trainInfoCalculateButton !== null)
 	trainInfoCalculateButton.addEventListener('click', toggleTrainInfoMode);
+
+const trainInfoConditionalToggle = document.getElementById('trainInfoConditionalToggle');
+if (trainInfoConditionalToggle !== null) {
+	trainInfoConditionalToggle.checked = trainInfoConditional;
+	trainInfoConditionalToggle.addEventListener('change', () => {
+		trainInfoConditional = trainInfoConditionalToggle.checked;
+		try {
+			localStorage.setItem(TRAIN_INFO_CONDITIONAL_KEY, trainInfoConditional ? '1' : '0');
+		} catch (error) {
+			console.warn('Failed to save train info setting', error);
+		}
+		if (trainInfoLastData !== null)
+			renderTrainInfo(trainInfoLastData);
+	});
+}
 
 sidebar.on('content', e => {
 	if (e.id === 'humpTab') {
