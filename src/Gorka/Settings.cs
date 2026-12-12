@@ -16,8 +16,10 @@ namespace DvMod.Gorka
         public bool showUndiscoveredLocomotives = false;
         public bool enableLogging = false;
         public float standardCarLength = 13.3f;
+        public float kzpRefreshSeconds = 3f;
 
         private string? standardCarLengthText;
+        private string? kzpRefreshSecondsText;
 
         public readonly string? version = Main.mod?.Info.Version;
 
@@ -68,6 +70,17 @@ namespace DvMod.Gorka
             {
                 if (parsedLength >= 5f && parsedLength <= 30f)
                     standardCarLength = parsedLength;
+            }
+
+            GUILayout.Label("КЗП: частота обновления, сек (по умолчанию 3)");
+            if (kzpRefreshSecondsText == null)
+                kzpRefreshSecondsText = kzpRefreshSeconds.ToString("0.0", CultureInfo.InvariantCulture);
+            kzpRefreshSecondsText = GUILayout.TextField(kzpRefreshSecondsText, maxLength: 5);
+            if (float.TryParse(kzpRefreshSecondsText, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedRefresh)
+                || float.TryParse(kzpRefreshSecondsText, NumberStyles.Float, CultureInfo.CurrentCulture, out parsedRefresh))
+            {
+                if (parsedRefresh >= 0.5f && parsedRefresh <= 60f)
+                    kzpRefreshSeconds = parsedRefresh;
             }
 
             featureFlags.Draw();

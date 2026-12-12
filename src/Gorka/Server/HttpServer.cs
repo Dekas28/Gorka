@@ -128,7 +128,8 @@ namespace DvMod.Gorka
 				break;
 			case "settings":
 				Render200(context, new JObject(
-					new JProperty("standardCarLength", Main.settings.standardCarLength)));
+					new JProperty("standardCarLength", Main.settings.standardCarLength),
+					new JProperty("kzpRefreshSeconds", Main.settings.kzpRefreshSeconds)));
 				break;
 			case "res":
 #if DEBUG

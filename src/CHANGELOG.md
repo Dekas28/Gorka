@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Setting for the standard (conditional) car length, default **13.3 m**, used
   by KZP and the train info "length" column.
+- Setting for the KZP refresh interval, default **3 seconds**.
 - KZP tab: graphical track occupancy control for the main hump destination
   tracks. Shows free conditional cars to the nearest cut, physical
   (conditional) cars on the track, and track capacity in conditional cars,

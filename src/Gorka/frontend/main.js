@@ -908,8 +908,9 @@ sidebar.addPanel({
 const HUMP_STORAGE_KEY = 'gorka.hump.v1';
 const HUMP_AUTO_STORAGE_KEY = 'gorka.hump.auto.v1';
 let standardCarLength = 13.3;
+let kzpRefreshSeconds = 3;
 
-async function refreshStandardCarLength() {
+async function refreshModSettings() {
 	try {
 		const response = await fetch(new URL('/settings', location));
 		if (!response.ok)
@@ -918,8 +919,11 @@ async function refreshStandardCarLength() {
 		const value = Number(data && data.standardCarLength);
 		if (Number.isFinite(value) && value >= 5 && value <= 30)
 			standardCarLength = value;
+		const refresh = Number(data && data.kzpRefreshSeconds);
+		if (Number.isFinite(refresh) && refresh >= 0.5 && refresh <= 60)
+			kzpRefreshSeconds = refresh;
 	} catch (error) {
-		console.warn('Failed to read standard car length', error);
+		console.warn('Failed to read mod settings', error);
 	}
 	return standardCarLength;
 }
@@ -2321,6 +2325,24 @@ function applyHumpExtraState(data) {
 // KZP: track occupancy control (free distance to the nearest car)
 
 let kzpActive = false;
+let kzpRefreshInterval = null;
+
+function startKzpRefresh() {
+	stopKzpRefresh();
+	if (!kzpActive)
+		return;
+	kzpRefreshInterval = setInterval(() => {
+		if (kzpActive)
+			renderKzp();
+	}, Math.max(500, kzpRefreshSeconds * 1000));
+}
+
+function stopKzpRefresh() {
+	if (kzpRefreshInterval !== null) {
+		clearInterval(kzpRefreshInterval);
+		kzpRefreshInterval = null;
+	}
+}
 
 const kzpOverlay = document.createElement('div');
 kzpOverlay.id = 'kzpOverlay';
@@ -2348,7 +2370,13 @@ function toggleKzpPanel() {
 		button.classList.toggle('humpActionActive', kzpActive);
 	if (kzpActive) {
 		renderKzp();
-		refreshStandardCarLength().then(renderKzp);
+		startKzpRefresh();
+		refreshModSettings().then(() => {
+			renderKzp();
+			startKzpRefresh();
+		});
+	} else {
+		stopKzpRefresh();
 	}
 }
 
@@ -2966,7 +2994,7 @@ setTimeout(() => {
 	loadHumpSettings();
 	loadHumpAutoSettings();
 	loadHumpExtraSettings();
-	refreshStandardCarLength();
+	refreshModSettings();
 	renderHumpPanel();
 	renderHumpExtraPanel();
 	refreshHumpState();
@@ -3553,7 +3581,7 @@ function setTrainInfoMode(enabled) {
 	}
 
 	if (enabled) {
-		refreshStandardCarLength().then(() => {
+		refreshModSettings().then(() => {
 			if (trainInfoLastData !== null)
 				renderTrainInfo(trainInfoLastData);
 		});
@@ -4941,8 +4969,6 @@ function updateAllCars(updateCarData) {
 	for (const id of Array.from(selectedLocos))
 		if (!allCarData.has(id))
 			selectedLocos.delete(id);
-	if (kzpActive)
-		renderKzp();
 }
 
 function updateCars(cars) {
