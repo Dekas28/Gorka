@@ -984,6 +984,141 @@ tr.humpCutSelectable:hover td {
 	vertical-align: middle;
 }
 
+/* KZP: graphical track occupancy overlay */
+#kzpOverlay {
+	position: fixed;
+	left: 320px;
+	top: 10px;
+	z-index: 1200;
+	width: 620px;
+	max-width: calc(100vw - 360px);
+	background: rgba(18, 20, 24, 0.92);
+	border: 1px solid #3a7bd5;
+	border-radius: 6px;
+	box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+	color: #eee;
+	padding: 8px 10px;
+	font-size: 11px;
+}
+.kzpOverlayHeader {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+.kzpOverlayTitle {
+	font-size: 13px;
+	font-weight: 600;
+}
+.kzpCloseButton {
+	border: none;
+	background: transparent;
+	color: #ccc;
+	font-size: 18px;
+	line-height: 1;
+	cursor: pointer;
+	padding: 0 2px;
+}
+.kzpCloseButton:hover {
+	color: #fff;
+}
+.kzpSource,
+.kzpHint,
+.kzpFooter {
+	font-size: 10px;
+	line-height: 1.35;
+	opacity: 0.75;
+}
+.kzpHint {
+	color: #ffbf47;
+	opacity: 0.9;
+}
+.kzpGraph {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	margin: 5px 0 3px;
+}
+.kzpItem {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	height: 22px;
+	cursor: pointer;
+}
+.kzpItem:hover {
+	background: rgba(255, 255, 255, 0.05);
+}
+.kzpName {
+	width: 32px;
+	font-size: 9px;
+	color: #9aa0a8;
+	text-align: right;
+}
+.kzpFree {
+	width: 28px;
+	text-align: right;
+	color: #d64bd6;
+	font-weight: 700;
+	font-size: 12px;
+}
+.kzpBarWrap {
+	position: relative;
+	flex: 1;
+	height: 22px;
+	min-width: 100px;
+}
+.kzpBar {
+	position: absolute;
+	left: 0;
+	right: 0;
+	top: 10px;
+	height: 2px;
+	background: #7a7f88;
+}
+.kzpBarCar {
+	position: absolute;
+	top: 7px;
+	height: 8px;
+	background: #ff5c5c;
+}
+.kzpBarMiddle {
+	position: absolute;
+	left: 50%;
+	top: 5px;
+	height: 12px;
+	width: 1px;
+	background: #fff;
+	opacity: 0.6;
+	z-index: 2;
+}
+.kzpBarMiddleCars {
+	position: absolute;
+	left: 50%;
+	top: -9px;
+	transform: translateX(-50%);
+	font-size: 9px;
+	color: #ccc;
+	z-index: 2;
+}
+.kzpCars {
+	width: 28px;
+	text-align: right;
+	color: #ffb347;
+	font-weight: 700;
+	font-size: 12px;
+}
+.kzpCapacity {
+	width: 28px;
+	text-align: right;
+	color: #ddd;
+	font-size: 10px;
+}
+.leaflet-sidebar-tabs li.kzpActive > a {
+	background: rgba(58, 123, 213, 0.35);
+	color: #fff;
+}
+
 /* Hump run log: waiting = blue, rolling = green, entered = grey */
 #humpRunLog,
 #humpExtraRunLog,

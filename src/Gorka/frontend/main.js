@@ -898,6 +898,15 @@ sidebar.addPanel({
 	</div>`,
 });
 
+// KZP: track occupancy control for the hump yard destination tracks.
+// The tab is a button: it toggles a graphical overlay on the map.
+sidebar.addPanel({
+	id: 'kzpTab',
+	tab: '<i class="fas fa-ruler-combined"></i>',
+	title: 'КЗП',
+	button: toggleKzpPanel,
+});
+
 /////////////////////
 // hump yard
 
@@ -2296,6 +2305,337 @@ function applyHumpExtraState(data) {
 	}
 }
 
+/////////////////////
+// KZP: track occupancy control (free distance to the nearest car)
+
+let kzpActive = false;
+const kzpLayers = [];
+
+const kzpOverlay = document.createElement('div');
+kzpOverlay.id = 'kzpOverlay';
+kzpOverlay.innerHTML = `<div class="kzpOverlayHeader">
+	<span class="kzpOverlayTitle">КЗП — контроль заполнения путей</span>
+	<button id="kzpCloseButton" type="button" class="kzpCloseButton" title="Закрыть">×</button>
+</div>
+<div id="kzpSource" class="kzpSource"></div>
+<div id="kzpHint" class="kzpHint"></div>
+<div id="kzpGraph" class="kzpGraph"></div>
+<div id="kzpFooter" class="kzpFooter"></div>`;
+kzpOverlay.style.display = 'none';
+document.body.appendChild(kzpOverlay);
+
+function toggleKzpPanel() {
+	kzpActive = !kzpActive;
+	kzpOverlay.style.display = kzpActive ? 'block' : 'none';
+	const tab = document.querySelector('.leaflet-sidebar-tabs a[href="#kzpTab"]');
+	if (tab !== null)
+		tab.parentElement.classList.toggle('kzpActive', kzpActive);
+	if (kzpActive) {
+		renderKzp();
+		fitKzpView();
+	} else {
+		clearKzpHighlights();
+	}
+}
+
+const kzpCloseButton = document.getElementById('kzpCloseButton');
+if (kzpCloseButton !== null)
+	kzpCloseButton.addEventListener('click', () => {
+		if (kzpActive)
+			toggleKzpPanel();
+	});
+
+function kzpProject(point, coords) {
+	if (!point || !Array.isArray(coords) || coords.length < 2)
+		return null;
+
+	const pointLat = Array.isArray(point) ? point[0] : point.lat;
+	const pointLng = Array.isArray(point) ? point[1] : point.lng;
+	const lat0 = pointLat * Math.PI / 180;
+	const mPerLat = 111320;
+	const mPerLng = 111320 * Math.cos(lat0);
+	let total = 0;
+	let best = null;
+
+	for (let i = 0; i < coords.length - 1; i++) {
+		const a = coords[i];
+		const b = coords[i + 1];
+		const aLat = Array.isArray(a) ? a[0] : a.lat;
+		const aLng = Array.isArray(a) ? a[1] : a.lng;
+		const bLat = Array.isArray(b) ? b[0] : b.lat;
+		const bLng = Array.isArray(b) ? b[1] : b.lng;
+		const ax = (aLng - pointLng) * mPerLng;
+		const ay = (aLat - pointLat) * mPerLat;
+		const bx = (bLng - pointLng) * mPerLng;
+		const by = (bLat - pointLat) * mPerLat;
+		const dx = bx - ax;
+		const dy = by - ay;
+		const len2 = dx * dx + dy * dy;
+		let t = len2 > 1e-9 ? -(ax * dx + ay * dy) / len2 : 0;
+		t = Math.max(0, Math.min(1, t));
+		const cx = ax + t * dx;
+		const cy = ay + t * dy;
+		const distance = Math.hypot(cx, cy);
+		const segmentLength = Math.sqrt(len2);
+		if (best === null || distance < best.distance)
+			best = { distance: distance, along: total + t * segmentLength };
+		total += segmentLength;
+	}
+
+	return best === null ? null : { distance: best.distance, along: best.along, total: total };
+}
+
+function kzpOrientedCoords(trackId, coords) {
+	const startTrack = humpDisplayStart();
+	const startCoords = startTrack ? trackCoordinates.get(startTrack) : null;
+	let reverse = false;
+
+	if (Array.isArray(startCoords) && startCoords.length >= 2) {
+		const first = kzpProject(coords[0], startCoords);
+		const last = kzpProject(coords[coords.length - 1], startCoords);
+		const firstDistance = first ? first.distance : Infinity;
+		const lastDistance = last ? last.distance : Infinity;
+		reverse = lastDistance < firstDistance;
+	} else {
+		// No start track: use the endpoint closest to a junction that
+		// contains this track (the hump-side end in normal yard geometry).
+		let best = Infinity;
+		for (const junction of junctionsById.values()) {
+			if (junction.marker === null || !Array.isArray(junction.branches))
+				continue;
+			if (!junction.branches.includes(trackId))
+				continue;
+			const ll = junction.marker.getLatLng();
+			const first = map.distance(L.latLng(ll.lat, ll.lng), L.latLng(coords[0]));
+			const last = map.distance(L.latLng(ll.lat, ll.lng), L.latLng(coords[coords.length - 1]));
+			if (first < best) {
+				best = first;
+				reverse = false;
+			}
+			if (last < best) {
+				best = last;
+				reverse = true;
+			}
+		}
+	}
+
+	return reverse ? coords.slice().reverse() : coords;
+}
+
+function kzpTrackData(trackId) {
+	const coords = trackCoordinates.get(trackId);
+	if (!Array.isArray(coords) || coords.length < 2)
+		return null;
+
+	const oriented = kzpOrientedCoords(trackId, coords);
+	const total = kzpProject(oriented[0], oriented)?.total ?? 0;
+	if (total <= 0)
+		return null;
+
+	const cars = [];
+	let totalCarLength = 0;
+	for (const car of allCarData.values()) {
+		if (car === null || !Array.isArray(car.position))
+			continue;
+		const projection = kzpProject(car.position, oriented);
+		if (projection === null || projection.distance > 4)
+			continue;
+
+		const length = Number(car.length) || 0;
+		const nearEnd = Math.max(0, Math.min(total, projection.along - length / 2));
+		const farEnd = Math.max(0, Math.min(total, projection.along + length / 2));
+		cars.push({ near: nearEnd, far: farEnd, length: length });
+		totalCarLength += length;
+	}
+	cars.sort((a, b) => a.near - b.near);
+
+	const nearest = cars.length > 0 ? cars[0].near : total;
+	const free = Math.max(0, Math.min(total, nearest));
+	const occupied = Math.max(0, total - free);
+	const percent = total > 0 ? Math.min(100, occupied / total * 100) : 0;
+	const averageLength = cars.length > 0 ? totalCarLength / cars.length : 15;
+	const freeCars = Math.floor(free / averageLength);
+	const totalCapacity = Math.floor(total / averageLength);
+	const middleFree = Math.min(free, total / 2);
+	const middleCars = Math.floor(middleFree / averageLength);
+
+	return {
+		trackId: trackId,
+		name: trackDisplayName(trackId),
+		total: total,
+		free: free,
+		occupied: occupied,
+		percent: percent,
+		count: cars.length,
+		cars: cars,
+		averageLength: averageLength,
+		freeCars: freeCars,
+		middleCars: middleCars,
+		totalCapacity: totalCapacity,
+	};
+}
+
+function kzpColor(percent, free) {
+	if (percent >= 85 || free <= 15)
+		return '#ff6b6b';
+	if (percent >= 60 || free <= 40)
+		return '#ffbf47';
+	return '#3ddc97';
+}
+
+function kzpClass(percent, free) {
+	if (percent >= 85 || free <= 15)
+		return 'kzpHigh';
+	if (percent >= 60 || free <= 40)
+		return 'kzpMid';
+	return 'kzpLow';
+}
+
+function clearKzpHighlights() {
+	for (const layer of kzpLayers)
+		map.removeLayer(layer);
+	kzpLayers.length = 0;
+}
+
+function updateKzpHighlights(rows) {
+	clearKzpHighlights();
+	if (!kzpActive)
+		return;
+
+	for (const row of rows) {
+		const coords = trackCoordinates.get(row.trackId);
+		if (!Array.isArray(coords) || coords.length < 2)
+			continue;
+
+		const color = kzpColor(row.percent, row.free);
+		const line = L.polyline(coords, { color: color, weight: 5, opacity: 0.85 });
+		line.addTo(map);
+		kzpLayers.push(line);
+	}
+}
+
+function renderKzp() {
+	const graph = document.getElementById('kzpGraph');
+	if (graph === null)
+		return;
+
+	const source = document.getElementById('kzpSource');
+	const hint = document.getElementById('kzpHint');
+	const footer = document.getElementById('kzpFooter');
+	const destinations = humpDisplayDestinations();
+	const start = humpDisplayStart();
+
+	graph.innerHTML = '';
+	if (source !== null) {
+		source.textContent = start
+			? `Отсчёт от начала пути ${trackDisplayName(start)} · путей: ${destinations.length}`
+			: `Путь начала не выбран · путей: ${destinations.length}`;
+	}
+
+	if (destinations.length === 0) {
+		if (hint !== null) {
+			hint.style.display = 'block';
+			hint.textContent = 'Добавьте пути в блоке «Расформирование (основное)» → «Пути для расформирования». КЗП работает по этим путям.';
+		}
+		if (footer !== null)
+			footer.textContent = '';
+		clearKzpHighlights();
+		return;
+	}
+
+	if (hint !== null)
+		hint.style.display = 'none';
+
+	const rows = [];
+	for (const trackId of destinations) {
+		const row = kzpTrackData(trackId);
+		if (row !== null)
+			rows.push(row);
+	}
+
+	if (rows.length === 0) {
+		if (hint !== null) {
+			hint.style.display = 'block';
+			hint.textContent = 'Пути ещё не загружены. Подождите загрузку карты.';
+		}
+		clearKzpHighlights();
+		return;
+	}
+
+	for (const row of rows) {
+		const item = document.createElement('div');
+		item.className = 'kzpItem';
+		item.title = `Свободно ${row.freeCars} ваг. (${Math.round(row.free)} м) · до середины ${row.middleCars} · на пути ${row.count} · всего ${row.totalCapacity}`;
+		item.addEventListener('click', () => {
+			const coords = trackCoordinates.get(row.trackId);
+			if (Array.isArray(coords) && coords.length >= 2)
+				map.fitBounds(L.latLngBounds(coords), { maxZoom: 16 });
+		});
+
+		const name = document.createElement('span');
+		name.className = 'kzpName';
+		name.textContent = row.name;
+
+		const free = document.createElement('span');
+		free.className = 'kzpFree';
+		free.textContent = row.freeCars;
+
+		const barWrap = document.createElement('div');
+		barWrap.className = 'kzpBarWrap';
+		const bar = document.createElement('div');
+		bar.className = 'kzpBar';
+		barWrap.appendChild(bar);
+		const middleLine = document.createElement('div');
+		middleLine.className = 'kzpBarMiddle';
+		barWrap.appendChild(middleLine);
+		const middleLabel = document.createElement('span');
+		middleLabel.className = 'kzpBarMiddleCars';
+		middleLabel.textContent = row.middleCars;
+		barWrap.appendChild(middleLabel);
+		for (const car of row.cars) {
+			const segment = document.createElement('div');
+			segment.className = 'kzpBarCar';
+			segment.style.left = `${Math.max(0, Math.min(100, car.near / row.total * 100))}%`;
+			segment.style.width = `${Math.max(0.4, Math.min(100, (car.far - car.near) / row.total * 100))}%`;
+			barWrap.appendChild(segment);
+		}
+
+		const count = document.createElement('span');
+		count.className = 'kzpCars';
+		count.textContent = row.count;
+
+		const capacity = document.createElement('span');
+		capacity.className = 'kzpCapacity';
+		capacity.textContent = row.totalCapacity;
+
+		item.append(name, free, barWrap, count, capacity);
+		graph.appendChild(item);
+	}
+
+	if (footer !== null)
+		footer.textContent = 'Слева — свободно вагонов до ближайшего; над серединой — до середины пути; справа — вагонов на пути и ёмкость пути. Пути берутся из «Расформирования (основное)».';
+
+	updateKzpHighlights(rows);
+}
+
+function fitKzpView() {
+	const destinations = humpDisplayDestinations();
+	const bounds = L.latLngBounds([]);
+	for (const trackId of destinations) {
+		const coords = trackCoordinates.get(trackId);
+		if (Array.isArray(coords)) {
+			for (const point of coords)
+				bounds.extend(point);
+		}
+	}
+	if (bounds.isValid())
+		map.fitBounds(bounds, {
+			paddingTopLeft: [330, 30],
+			paddingBottomRight: [40, 60],
+			maxZoom: 16,
+		});
+}
+
 function loadHumpAutoSettings() {
 	try {
 		const raw = localStorage.getItem(HUMP_AUTO_STORAGE_KEY);
@@ -2670,6 +3010,7 @@ setTimeout(() => {
 	renderHumpExtraPanel();
 	refreshHumpState();
 	refreshHumpExtraState();
+	renderKzp();
 	loadDestinationFiles().then(() => {
 		applyHumpDefaultMappings();
 		renderDestinationTable();
@@ -2680,6 +3021,10 @@ if (typeof tracksReady !== 'undefined' && tracksReady && typeof tracksReady.then
 	tracksReady.then(() => {
 		updateHumpHighlights();
 		updateHumpExtraHighlights();
+		if (kzpActive)
+			renderKzp();
+		if (kzpActive)
+			fitKzpView();
 	}).catch(() => {});
 
 /////////////////////
@@ -4594,6 +4939,8 @@ function updateAllCars(updateCarData) {
 	for (const id of Array.from(selectedLocos))
 		if (!allCarData.has(id))
 			selectedLocos.delete(id);
+	if (kzpActive)
+		renderKzp();
 }
 
 function updateCars(cars) {

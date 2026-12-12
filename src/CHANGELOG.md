@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- KZP tab: graphical track occupancy control for the main hump destination
+  tracks. Shows free car capacity to the nearest cut and to the middle of the
+  track, current cars and track capacity, with a grey/red car diagram. Click a
+  row to zoom to the track; tracks are highlighted on the map while open.
+
 ## [0.1.3] - 2026-12-12
 
 ### Added
