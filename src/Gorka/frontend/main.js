@@ -1111,6 +1111,18 @@ function renderHumpStatus() {
 	}
 }
 
+function humpLogLine(entry) {
+	const cars = entry.cars > 0 ? entry.cars : '?';
+	const track = entry.track ? trackDisplayName(entry.track) : '—';
+	let line = `${entry.number} - ${cars} - ${track}`;
+	if (entry.state === 'entered' && entry.speed !== null && entry.speed !== undefined) {
+		const speed = Number(entry.speed);
+		if (Number.isFinite(speed))
+			line += ` (${speed.toFixed(1).replace('.0', '')} км/ч)`;
+	}
+	return line;
+}
+
 function renderHumpLog() {
 	const container = document.getElementById('humpRunLog');
 	if (container === null)
@@ -1132,9 +1144,7 @@ function renderHumpLog() {
 	for (const entry of entries) {
 		const row = document.createElement('div');
 		row.className = `humpRunLogEntry humpRunLog-${entry.state || 'waiting'}`;
-		const cars = entry.cars > 0 ? entry.cars : '?';
-		const track = entry.track ? trackDisplayName(entry.track) : '—';
-		row.textContent = `${entry.number} - ${cars} - ${track}`;
+		row.textContent = humpLogLine(entry);
 		container.appendChild(row);
 	}
 }
@@ -1800,9 +1810,7 @@ function renderHumpExtraLog() {
 	for (const entry of entries) {
 		const row = document.createElement('div');
 		row.className = `humpRunLogEntry humpRunLog-${entry.state || 'waiting'}`;
-		const cars = entry.cars > 0 ? entry.cars : '?';
-		const track = entry.track ? trackDisplayName(entry.track) : '—';
-		row.textContent = `${entry.number} - ${cars} - ${track}`;
+		row.textContent = humpLogLine(entry);
 		container.appendChild(row);
 	}
 }

@@ -15,8 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with a saved-marks file list and live train scan.
 - "Лог роспуска" inside the main hump block: planned cut size while the
   cut is waiting/rolling, actual size once it has fully entered its track;
-  blue = waiting, green = rolling, grey = entered. The log survives until a
-  new hump starts and hides together with the hump block.
+  blue = waiting, green = rolling, grey = entered. Entered cuts also show
+  their entry speed in km/h. The log survives until a new hump starts and
+  hides together with the hump block.
 - Auxiliary hump ("Расформирование (доп)"): a separate route-only hump that
   can be used anywhere else on the map, with its own start track, destination
   paths, cut table, status and log.

@@ -111,6 +111,7 @@ namespace DvMod.Gorka
 			public int Cars;
 			public string Track = string.Empty;
 			public string Destination = string.Empty;
+			public float? Speed;
 			public string State = "waiting";
 			public HumpCut? Cut;
 		}
@@ -612,6 +613,18 @@ namespace DvMod.Gorka
 				{
 					entry.Cars = cars;
 					changed = true;
+				}
+
+				// Remember the entry speed at the moment the cut is fully on
+				// its destination track. It is shown in parentheses in the log.
+				if (state == "entered" && !entry.Speed.HasValue)
+				{
+					var speedCar = cut.LastCar ?? cut.Cars.FirstOrDefault(car => car != null);
+					if (speedCar != null)
+					{
+						entry.Speed = (float)Math.Round(Math.Abs(speedCar.GetForwardSpeed()) * 3.6f, 1);
+						changed = true;
+					}
 				}
 
 				if (!string.Equals(entry.State, state, StringComparison.Ordinal))
@@ -1624,6 +1637,7 @@ namespace DvMod.Gorka
 					new JProperty("cars", entry.Cars),
 					new JProperty("track", entry.Track),
 					new JProperty("destination", entry.Destination),
+					new JProperty("speed", entry.Speed),
 					new JProperty("state", entry.State)));
 			}
 
