@@ -2344,11 +2344,87 @@ function stopKzpRefresh() {
 	}
 }
 
+const KZP_ORDER_KEY = 'gorka.kzp.order.v1';
+const KZP_AUTO_ORDER_KEY = 'gorka.kzp.autoOrder.v1';
+let kzpAutoOrder = true;
+let kzpManualOrder = [];
+try {
+	kzpAutoOrder = localStorage.getItem(KZP_AUTO_ORDER_KEY) !== '0';
+	const rawOrder = localStorage.getItem(KZP_ORDER_KEY);
+	if (rawOrder) {
+		const parsed = JSON.parse(rawOrder);
+		if (Array.isArray(parsed))
+			kzpManualOrder = parsed.filter(item => typeof item === 'string');
+	}
+} catch (error) {
+	console.warn('Failed to load KZP order', error);
+}
+
+function kzpSortNumber(trackId) {
+	const match = trackDisplayName(trackId).match(/(\d+)/);
+	return match ? Number(match[1]) : -1;
+}
+
+function kzpAutoSorted(destinations) {
+	return destinations.slice().sort((a, b) => {
+		const an = kzpSortNumber(a);
+		const bn = kzpSortNumber(b);
+		if (an !== bn)
+			return bn - an;
+		return trackDisplayName(a).localeCompare(trackDisplayName(b), 'ru');
+	});
+}
+
+function kzpOrderedDestinations() {
+	const destinations = humpDisplayDestinations();
+	if (kzpAutoOrder)
+		return kzpAutoSorted(destinations);
+
+	const available = new Set(destinations);
+	const ordered = kzpManualOrder.filter(trackId => available.has(trackId));
+	const missing = kzpAutoSorted(destinations.filter(trackId => !ordered.includes(trackId)));
+	return ordered.concat(missing);
+}
+
+function saveKzpOrder() {
+	try {
+		localStorage.setItem(KZP_AUTO_ORDER_KEY, kzpAutoOrder ? '1' : '0');
+		localStorage.setItem(KZP_ORDER_KEY, JSON.stringify(kzpManualOrder));
+	} catch (error) {
+		console.warn('Failed to save KZP order', error);
+	}
+}
+
+function moveKzpTrack(trackId, delta) {
+	const order = kzpOrderedDestinations();
+	const index = order.indexOf(trackId);
+	const target = index + delta;
+	if (index < 0 || target < 0 || target >= order.length)
+		return;
+	const swapped = order[index];
+	order[index] = order[target];
+	order[target] = swapped;
+	kzpManualOrder = order;
+	kzpAutoOrder = false;
+	saveKzpOrder();
+	renderKzp();
+}
+
+function setKzpAutoOrder() {
+	kzpAutoOrder = true;
+	kzpManualOrder = [];
+	saveKzpOrder();
+	renderKzp();
+}
+
 const kzpOverlay = document.createElement('div');
 kzpOverlay.id = 'kzpOverlay';
 kzpOverlay.innerHTML = `<div class="kzpOverlayHeader">
 	<span class="kzpOverlayTitle">КЗП — контроль заполнения путей</span>
-	<button id="kzpCloseButton" type="button" class="kzpCloseButton" title="Закрыть">×</button>
+	<span class="kzpHeaderActions">
+		<button id="kzpAutoSortButton" type="button" class="kzpAutoSortButton" title="Сортировать 9 → 1">9→1</button>
+		<button id="kzpCloseButton" type="button" class="kzpCloseButton" title="Закрыть">×</button>
+	</span>
 </div>
 <div id="kzpSource" class="kzpSource"></div>
 <div id="kzpHint" class="kzpHint"></div>
@@ -2383,6 +2459,10 @@ function toggleKzpPanel() {
 const kzpOpenButton = document.getElementById('kzpOpenButton');
 if (kzpOpenButton !== null)
 	kzpOpenButton.addEventListener('click', toggleKzpPanel);
+
+const kzpAutoSortButton = document.getElementById('kzpAutoSortButton');
+if (kzpAutoSortButton !== null)
+	kzpAutoSortButton.addEventListener('click', setKzpAutoOrder);
 
 const kzpCloseButton = document.getElementById('kzpCloseButton');
 if (kzpCloseButton !== null)
@@ -2545,15 +2625,19 @@ function renderKzp() {
 	const source = document.getElementById('kzpSource');
 	const hint = document.getElementById('kzpHint');
 	const footer = document.getElementById('kzpFooter');
-	const destinations = humpDisplayDestinations();
+	const destinations = kzpOrderedDestinations();
 	const start = humpDisplayStart();
 
 	graph.innerHTML = '';
 	if (source !== null) {
-		source.textContent = start
+		const base = start
 			? `Отсчёт от начала пути ${trackDisplayName(start)} · путей: ${destinations.length}`
 			: `Путь начала не выбран · путей: ${destinations.length}`;
+		source.textContent = `${base} · ${kzpAutoOrder ? '9→1' : 'вручную'}`;
 	}
+	const autoButton = document.getElementById('kzpAutoSortButton');
+	if (autoButton !== null)
+		autoButton.classList.toggle('kzpAutoSortActive', kzpAutoOrder);
 
 	if (destinations.length === 0) {
 		if (hint !== null) {
@@ -2622,7 +2706,29 @@ function renderKzp() {
 		capacity.className = 'kzpCapacity';
 		capacity.textContent = row.totalCapacity;
 
-		item.append(name, free, barWrap, count, capacity);
+		const move = document.createElement('span');
+		move.className = 'kzpMove';
+		const up = document.createElement('button');
+		up.type = 'button';
+		up.className = 'kzpMoveButton';
+		up.textContent = '▲';
+		up.title = 'Переместить выше';
+		up.addEventListener('click', event => {
+			event.stopPropagation();
+			moveKzpTrack(row.trackId, -1);
+		});
+		const down = document.createElement('button');
+		down.type = 'button';
+		down.className = 'kzpMoveButton';
+		down.textContent = '▼';
+		down.title = 'Переместить ниже';
+		down.addEventListener('click', event => {
+			event.stopPropagation();
+			moveKzpTrack(row.trackId, 1);
+		});
+		move.append(up, down);
+
+		item.append(name, free, barWrap, count, capacity, move);
 		graph.appendChild(item);
 	}
 

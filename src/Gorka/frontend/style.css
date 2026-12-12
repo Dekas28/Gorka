@@ -1020,6 +1020,26 @@ tr.humpCutSelectable:hover td {
 	justify-content: space-between;
 	gap: 8px;
 }
+.kzpHeaderActions {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+.kzpAutoSortButton {
+	padding: 1px 5px;
+	font-size: 10px;
+	line-height: 1.2;
+	border: 1px solid #555;
+	border-radius: 3px;
+	background: transparent;
+	color: #bbb;
+	cursor: pointer;
+}
+.kzpAutoSortButton.kzpAutoSortActive {
+	background: #3a7bd5;
+	border-color: #3a7bd5;
+	color: #fff;
+}
 .kzpOverlayTitle {
 	font-size: 13px;
 	font-weight: 600;
@@ -1109,6 +1129,24 @@ tr.humpCutSelectable:hover td {
 	text-align: right;
 	color: #b8bcc2;
 	font-size: 10px;
+}
+.kzpMove {
+	display: flex;
+	flex: 0 0 auto;
+	gap: 1px;
+	width: 24px;
+}
+.kzpMoveButton {
+	padding: 0 1px;
+	border: none;
+	background: transparent;
+	color: #888;
+	font-size: 8px;
+	line-height: 1;
+	cursor: pointer;
+}
+.kzpMoveButton:hover {
+	color: #fff;
 }
 .kzpLegend {
 	display: flex;

@@ -15,8 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - KZP tab: graphical track occupancy control for the main hump destination
   tracks. Shows free conditional cars to the nearest cut, physical
   (conditional) cars on the track, and track capacity in conditional cars,
-  with a grey/red car diagram and a colour legend. The KZP button is in the
-  main hump block; it does not highlight tracks on the map.
+  with a grey/red car diagram and a colour legend. Rows are sorted 9 → 1 by
+  default; ▲/▼ buttons allow manual ordering and the 9→1 button restores
+  automatic order. The KZP button is in the main hump block; it does not
+  highlight tracks on the map.
+- KZP bars merge coupled/nearby car segments, so a coupled cut is one solid
+  red bar; real gaps stay visible.
 - Train info: "Считать условную длину" checkbox switches the length column
   between metres and conditional cars.
 - Automatic hump table shows the cut size in conditional cars in parentheses:
