@@ -646,6 +646,10 @@ namespace DvMod.Gorka
 			case "start":
 				result = await Updater.RunOnMainThread(() => hump.Start(payload)).ConfigureAwait(false);
 				break;
+			case "select":
+				string cutId = payload["cut"]?.Value<string>() ?? request.QueryString["cut"] ?? string.Empty;
+				result = await Updater.RunOnMainThread(() => hump.SelectCut(cutId)).ConfigureAwait(false);
+				break;
 			case "stop":
 				await Updater.RunOnMainThread(() => hump.Stop(null)).ConfigureAwait(false);
 				result = (true, null);
@@ -1075,6 +1079,10 @@ namespace DvMod.Gorka
 			}
 			else
 			{
+				// Frontend files are embedded in the DLL. Never let the browser
+				// keep an old JS/CSS copy after a mod update.
+				context.Response.Headers.Add("Cache-Control", "no-store, no-cache, must-revalidate");
+				context.Response.Headers.Add("Pragma", "no-cache");
 				stream.CopyTo(context.Response.OutputStream);
 				context.Response.Close();
 			}

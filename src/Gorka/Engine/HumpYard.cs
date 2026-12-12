@@ -37,8 +37,9 @@ namespace DvMod.Gorka
 	public sealed class HumpYardEngine
 	{
 		private const float ClearanceMeters = 2.5f;
+		private const float CutClearanceMeters = 1.0f;
 		private const float TickIntervalSeconds = 0.05f;
-		private const float ClearDebounceSeconds = 0.12f;
+		private const float ClearDebounceSeconds = 0.05f;
 		private const int MaxCuts = 99;
 
 		/// <summary>Session update tag used by this instance.</summary>
@@ -64,7 +65,9 @@ namespace DvMod.Gorka
 			public int PlannedCars;
 			public int CarsCount;
 			public string Destination = string.Empty;
+			public List<string> PlannedGuids = new List<string>();
 			public bool WasReleased;
+			public bool Skipped;
 		}
 
 		public sealed class HumpPlan
@@ -255,6 +258,69 @@ namespace DvMod.Gorka
 				Main.Log($"Hump plan updated: cut {cut.Number} -> {cut.TargetTrackId}");
 			Main.Log($"Hump plan updated: {plan.Cuts.Count} cuts remain");
 			Sessions.AddTag(Tag);
+			return (true, null);
+		}
+
+		/// <summary>
+		/// Makes the chosen cut current. All cuts before it are treated as
+		/// already passed: their cars are released and their log entries turn
+		/// grey. Used when the operator clicks a row in the run table.
+		/// </summary>
+		public (bool Ok, string? Error) SelectCut(string? cutId)
+		{
+			if (!active)
+				return (false, "Роспуск не запущен.");
+			if (string.IsNullOrEmpty(cutId))
+				return (false, "Не выбран отцеп.");
+
+			int index = plan.Cuts.FindIndex(cut => string.Equals(cut.Id, cutId, StringComparison.Ordinal));
+			if (index < 0)
+				return (false, "Этот отцеп уже проследовал.");
+			if (index == 0)
+				return (true, null);
+
+			for (int i = 0; i < index; i++)
+			{
+				var skipped = plan.Cuts[i];
+				skipped.Skipped = true;
+				skipped.WasReleased = true;
+
+				var guids = skipped.PlannedGuids.Count > 0
+					? skipped.PlannedGuids
+					: skipped.Cars.Where(car => car != null).Select(car => car.CarGUID).ToList();
+				foreach (var guid in guids)
+				{
+					if (!string.IsNullOrEmpty(guid))
+						releasedGuids.Add(guid!);
+				}
+
+				var entry = humpLog.FirstOrDefault(item => string.Equals(item.CutId, skipped.Id, StringComparison.Ordinal));
+				if (entry != null)
+				{
+					entry.State = "entered";
+					entry.Speed = null;
+				}
+			}
+
+			var selected = plan.Cuts[index];
+			plan.Cuts.RemoveRange(0, index);
+			selected.WasReleased = false;
+			selected.Cars.Clear();
+			selected.WasAssigned = false;
+			selected.CarsCount = 0;
+			selected.LastCar = null;
+			selected.FirstJunction = null;
+
+			releasedQueueCuts.RemoveAll(cut => cut.Skipped);
+			completingCut = null;
+			progress.Clear();
+			RebuildJunctionQueues();
+			lastError = null;
+			lastInfo = null;
+			lastHint = null;
+			SetStatus($"Текущий отцеп: {selected.Number} → {selected.TargetTrackId}.");
+			Sessions.AddTag(Tag);
+			Main.Log($"Hump: operator selected cut {selected.Number} -> {selected.TargetTrackId}; skipped {index} cut(s)");
 			return (true, null);
 		}
 
@@ -594,7 +660,9 @@ namespace DvMod.Gorka
 				}
 
 				string state;
-				if (!cut.WasReleased)
+				if (cut.Skipped)
+					state = "entered";
+				else if (!cut.WasReleased)
 					state = "waiting";
 				else if (cut.Cars.Count == 0 && cut.WasAssigned)
 					state = "entered";
@@ -617,7 +685,7 @@ namespace DvMod.Gorka
 
 				// Remember the entry speed at the moment the cut is fully on
 				// its destination track. It is shown in parentheses in the log.
-				if (state == "entered" && !entry.Speed.HasValue)
+				if (!cut.Skipped && state == "entered" && !entry.Speed.HasValue)
 				{
 					var speedCar = cut.LastCar ?? cut.Cars.FirstOrDefault(car => car != null);
 					if (speedCar != null)
@@ -765,6 +833,16 @@ namespace DvMod.Gorka
 				}
 				if (now - state.ClearSince < ClearDebounceSeconds)
 					continue;
+
+				// A car may have entered the fouling zone during the debounce.
+				// Never throw the switch under a moving cut.
+				if (!IsJunctionClear(state))
+				{
+					state.ClearSince = -1f;
+					state.LastAction = "blocked";
+					SetStatus($"Стрелка {state.Key} занята — ждём (отцеп {head.Cut.Number}).");
+					continue;
+				}
 
 				state.Junction.Switch(Junction.SwitchMode.REGULAR, (byte)branchIndex);
 				state.ClearSince = -1f;
@@ -917,7 +995,7 @@ namespace DvMod.Gorka
 						continue;
 					double position = bogie.traveller.Span;
 					double distance = atStart ? position : span - position;
-					if (distance < ClearanceMeters)
+					if (distance < CutClearanceMeters)
 						return false;
 				}
 			}
@@ -1313,6 +1391,15 @@ namespace DvMod.Gorka
 							PlannedCars = cutObject["cars"]?.Value<int>() ?? cutObject["carsCount"]?.Value<int>() ?? 0,
 							Destination = cutObject["destination"]?.Value<string>()?.Trim() ?? string.Empty,
 						};
+						if (cutObject["guids"] is JArray guidsArray)
+						{
+							foreach (var guidToken in guidsArray)
+							{
+								string? guid = guidToken.Value<string>()?.Trim();
+								if (!string.IsNullOrEmpty(guid) && !cut.PlannedGuids.Contains(guid!))
+									cut.PlannedGuids.Add(guid!);
+							}
+						}
 						parsed.Cuts.Add(cut);
 						if (parsed.Cuts.Count >= MaxCuts)
 							break;

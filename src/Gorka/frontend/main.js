@@ -1265,6 +1265,16 @@ function renderHumpPanel() {
 			actionCell.appendChild(remove);
 
 			row.append(numberCell, trackCell, actionCell);
+			if (active && cut.id !== currentCutId) {
+				row.classList.add('humpCutSelectable');
+				row.title = 'Сделать текущим';
+				row.addEventListener('click', event => {
+					const tag = event.target && event.target.tagName;
+					if (tag === 'SELECT' || tag === 'OPTION' || tag === 'BUTTON')
+						return;
+					selectHumpCut(cut.id, false);
+				});
+			}
 			body.appendChild(row);
 		}
 	}
@@ -1575,6 +1585,32 @@ async function stopHump() {
 	} finally {
 		humpBusy = false;
 		renderHumpPanel();
+	}
+}
+
+async function selectHumpCut(cutId, extra) {
+	if (!cutId)
+		return;
+	const path = extra ? '/hump/extra/select' : '/hump/select';
+	try {
+		const response = await fetch(new URL(path, location), {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ cut: cutId }),
+		});
+		const data = await response.json().catch(() => null);
+		if (!response.ok) {
+			showRouteBanner((data && data.error) || 'Не удалось выбрать отцеп', 'error', 6000);
+			return;
+		}
+		if (data) {
+			if (extra)
+				applyHumpExtraState(data);
+			else
+				applyHumpState(data);
+		}
+	} catch (error) {
+		showRouteBanner(`Не удалось выбрать отцеп: ${error.message}`, 'error', 6000);
 	}
 }
 
@@ -1905,6 +1941,16 @@ function renderHumpExtraPanel() {
 			actionCell.appendChild(remove);
 
 			row.append(numberCell, trackCell, actionCell);
+			if (active && cut.id !== currentCutId) {
+				row.classList.add('humpCutSelectable');
+				row.title = 'Сделать текущим';
+				row.addEventListener('click', event => {
+					const tag = event.target && event.target.tagName;
+					if (tag === 'SELECT' || tag === 'OPTION' || tag === 'BUTTON')
+						return;
+					selectHumpCut(cut.id, true);
+				});
+			}
 			tableBody.appendChild(row);
 		}
 	}
@@ -2407,6 +2453,13 @@ function renderHumpAutoTable() {
 			destinationCell.className = 'humpAutoMissing';
 
 		row.append(numberCell, trackCell, countCell, destinationCell);
+		const canSelect = active && cut.id !== currentCutId
+			&& humpActiveCuts().some(item => item.id === cut.id);
+		if (canSelect) {
+			row.classList.add('humpCutSelectable');
+			row.title = 'Сделать текущим';
+			row.addEventListener('click', () => selectHumpCut(cut.id, false));
+		}
 		body.appendChild(row);
 	}
 }
@@ -2521,6 +2574,9 @@ function humpAutoPlanPayload() {
 			track: cut.track,
 			cars: cut.carsCount,
 			destination: cut.destination || '',
+			guids: Array.isArray(cut.cars)
+				? cut.cars.map(car => car && car.guid).filter(guid => typeof guid === 'string' && guid.length > 0)
+				: [],
 		})),
 	};
 }

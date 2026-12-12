@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   can be used anywhere else on the map, with its own start track, destination
   paths, cut table, status and log.
 - The hump table and log are synchronized for every connected dispatcher.
+- During a run, clicking a cut row makes it current; all cuts above it are
+  treated as already passed and turn grey in the log.
 - After a hump finishes the table and status information are cleared for all
   clients; the log remains.
 

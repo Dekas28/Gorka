@@ -729,6 +729,12 @@ body {
 	color: #fff;
 	font-weight: 700;
 }
+tr.humpCutSelectable {
+	cursor: pointer;
+}
+tr.humpCutSelectable:hover td {
+	background: rgba(58, 123, 213, 0.18);
+}
 .humpCutRemove {
 	padding: 0 2px;
 	border: none;
