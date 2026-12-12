@@ -2490,10 +2490,27 @@ function kzpTrackData(trackId) {
 		const length = Number(car.length) || 0;
 		const nearEnd = Math.max(0, Math.min(total, projection.along - length / 2));
 		const farEnd = Math.max(0, Math.min(total, projection.along + length / 2));
-		cars.push({ near: nearEnd, far: farEnd, length: length });
+		cars.push({ near: nearEnd, far: farEnd, length: length, trainsetId: car.trainsetId });
 		totalCarLength += length;
 	}
 	cars.sort((a, b) => a.near - b.near);
+
+	const segments = [];
+	for (const car of cars) {
+		const last = segments.length > 0 ? segments[segments.length - 1] : null;
+		const sameTrainset = car.trainsetId !== undefined
+			&& car.trainsetId !== null
+			&& car.trainsetId !== -1
+			&& last !== null
+			&& last.trainsetId === car.trainsetId;
+		const closeEnough = last !== null && car.near - last.far <= 2.0;
+		if (sameTrainset || closeEnough) {
+			last.near = Math.min(last.near, car.near);
+			last.far = Math.max(last.far, car.far);
+		} else {
+			segments.push({ near: car.near, far: car.far, trainsetId: car.trainsetId });
+		}
+	}
 
 	const nearest = cars.length > 0 ? cars[0].near : total;
 	const free = Math.max(0, Math.min(total, nearest));
@@ -2512,7 +2529,7 @@ function kzpTrackData(trackId) {
 		occupied: occupied,
 		percent: percent,
 		count: cars.length,
-		cars: cars,
+		cars: segments,
 		freeCars: freeCars,
 		conditionalCars: conditionalCars,
 		totalCapacity: totalCapacity,

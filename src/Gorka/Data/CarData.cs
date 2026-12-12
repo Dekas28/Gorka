@@ -18,8 +18,9 @@ namespace DvMod.Gorka
         public readonly TrainCarType carType;
         public readonly bool handbrake;
         public readonly float speed;
+        public readonly int trainsetId;
 
-        protected CarData(string guid, float length, World.LatLon latlon, float rotation, string? jobId, string? destinationYardId, TrainCarType carType, bool handbrake, float speed)
+        protected CarData(string guid, float length, World.LatLon latlon, float rotation, string? jobId, string? destinationYardId, TrainCarType carType, bool handbrake, float speed, int trainsetId)
         {
             this.guid = guid;
             this.latlon = latlon;
@@ -30,6 +31,7 @@ namespace DvMod.Gorka
             this.carType = carType;
             this.handbrake = handbrake;
             this.speed = speed;
+            this.trainsetId = trainsetId;
         }
 
         protected static bool IsHandbrakeApplied(TrainCar trainCar) =>
@@ -51,7 +53,8 @@ namespace DvMod.Gorka
                 destinationYardId: JobData.JobForCar(trainCar)?.chainData?.chainDestinationYardId,
                 carType: trainCar.carType,
                 handbrake: IsHandbrakeApplied(trainCar),
-                speed: trainCar.GetForwardSpeed());
+                speed: trainCar.GetForwardSpeed(),
+                trainsetId: trainCar.trainset?.id ?? -1);
         }
 
         public virtual JObject ToJson()
@@ -63,6 +66,7 @@ namespace DvMod.Gorka
                 new JProperty("rotation", Math.Round(rotation, 2)),
                 new JProperty("handbrake", handbrake),
                 new JProperty("speed", Math.Round(speed * 3.6, 1)),
+                new JProperty("trainsetId", trainsetId),
                 new JProperty("destinationYardId", destinationYardId)
             );
         }
@@ -153,7 +157,8 @@ namespace DvMod.Gorka
             destinationYardId: JobData.JobForCar(trainCar)?.chainData?.chainDestinationYardId,
             carType: trainCar.carType,
             handbrake: IsHandbrakeApplied(trainCar),
-            speed: trainCar.GetForwardSpeed())
+            speed: trainCar.GetForwardSpeed(),
+            trainsetId: trainCar.trainset?.id ?? -1)
         {
             ILocomotiveRemoteControl controller = trainCar.GetComponent<ILocomotiveRemoteControl>();
             canCouple = controller.IsCouplerInRange(ExternalCouplingHandler.COUPLING_RANGE);
