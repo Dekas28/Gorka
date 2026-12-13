@@ -21,6 +21,7 @@ namespace DvMod.Gorka
             StartCoroutine(CheckTrainsetsCoro());
             StartCoroutine(DeferredEventsCoro());
             StartCoroutine(HumpTickCoro());
+            StartCoroutine(JunctionSafetyCoro());
         }
 
         private static GameObject? rootObject;
@@ -66,6 +67,19 @@ namespace DvMod.Gorka
                     }
                 }
                 yield return null;
+            }
+        }
+
+        /// <summary>
+        /// Keeps switch occupancy fresh so the map can paint occupied switches
+        /// red and every switch command can refuse to throw under a car.
+        /// </summary>
+        private IEnumerator JunctionSafetyCoro()
+        {
+            while (true)
+            {
+                yield return WaitFor.Seconds(0.4f);
+                JunctionSafety.Refresh();
             }
         }
 

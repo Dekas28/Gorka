@@ -36,10 +36,9 @@ namespace DvMod.Gorka
 	/// </summary>
 	public sealed class HumpYardEngine
 	{
-		/// <summary>Minimum distance a bogie must keep from the switch when it is thrown.</summary>
-		private const float ClearanceMeters = 2.5f;
 		private const float TickIntervalSeconds = 0.05f;
 		private const float ClearDebounceSeconds = 0.05f;
+		private const float OwnerGraceSeconds = 30f;
 		private const int MaxCuts = 99;
 
 		/// <summary>Session update tag used by this instance.</summary>
@@ -99,6 +98,7 @@ namespace DvMod.Gorka
 			public readonly List<QueueEntry> Queue = new List<QueueEntry>();
 			public float ClearSince = -1f;
 			public float StuckSince = -1f;
+			public bool DeliveryFailed;
 			public string LastAction = string.Empty;
 		}
 
@@ -137,14 +137,21 @@ namespace DvMod.Gorka
 		private readonly Dictionary<string, RailTrack> tracksById = new Dictionary<string, RailTrack>(StringComparer.Ordinal);
 		private readonly Dictionary<string, CarProgress> progress = new Dictionary<string, CarProgress>(StringComparer.Ordinal);
 		private readonly HashSet<string> releasedGuids = new HashSet<string>(StringComparer.Ordinal);
+		private string owner = string.Empty;
+		private float ownerOfflineSince = -1f;
 
 		public bool IsActive => active;
+
+		/// <summary>Dispatcher who started the current hump (empty when idle).</summary>
+		public string Owner => owner;
 
 		/// <summary>Clears all state when the mod is disabled or the world unloads.</summary>
 		public void Reset()
 		{
 			active = false;
 			finished = false;
+			owner = string.Empty;
+			ownerOfflineSince = -1f;
 			plan = new HumpPlan();
 			junctionStates.Clear();
 			releasedQueueCuts.Clear();
@@ -166,6 +173,8 @@ namespace DvMod.Gorka
 
 			active = false;
 			finished = true;
+			owner = string.Empty;
+			ownerOfflineSince = -1f;
 			junctionStates.Clear();
 			releasedQueueCuts.Clear();
 			completingCut = null;
@@ -327,7 +336,7 @@ namespace DvMod.Gorka
 		}
 
 		/// <summary>Validates the plan, builds all routes and starts automation.</summary>
-		public (bool Ok, string? Error) Start(JObject payload)
+		public (bool Ok, string? Error) Start(JObject payload, string owner)
 		{
 			if (active)
 				return (false, "Роспуск уже запущен.");
@@ -379,6 +388,10 @@ namespace DvMod.Gorka
 			plan = candidate;
 			active = true;
 			finished = false;
+			this.owner = owner ?? string.Empty;
+			ownerOfflineSince = -1f;
+			if (!string.IsNullOrEmpty(this.owner))
+				Sessions.Touch(this.owner);
 			lastError = null;
 			lastInfo = null;
 			lastHint = null;
@@ -417,6 +430,9 @@ namespace DvMod.Gorka
 
 			try
 			{
+				CheckOwnerPresence(now);
+				if (!active)
+					return;
 				TickInternal(now);
 			}
 			catch (Exception e)
@@ -424,6 +440,66 @@ namespace DvMod.Gorka
 				Main.Warning($"Hump tick failed: {e}");
 				Stop($"Ошибка роспуска: {e.Message}");
 			}
+		}
+
+		/// <summary>
+		/// Stops the hump when the dispatcher who started it stays offline for
+		/// <see cref="OwnerGraceSeconds"/>; a reconnecting dispatcher cancels it.
+		/// </summary>
+		private void CheckOwnerPresence(float now)
+		{
+			if (!active || string.IsNullOrEmpty(owner))
+				return;
+
+			if (Sessions.IsUserFresh(owner, TimeSpan.FromSeconds(30)))
+			{
+				ownerOfflineSince = -1f;
+				return;
+			}
+
+			if (ownerOfflineSince < 0f)
+			{
+				ownerOfflineSince = now;
+				SetStatus($"Диспетчер {owner} не в сети. Роспуск остановится через {OwnerGraceSeconds:0} с.");
+				return;
+			}
+
+			if (now - ownerOfflineSince >= OwnerGraceSeconds)
+				Stop($"Роспуск остановлен: диспетчер {owner} отключился.");
+		}
+
+		/// <summary>
+		/// Drops the head queue entry of a switch so the next cut can use it.
+		/// The physical occupancy check still applies before the throw.
+		/// </summary>
+		public (bool Ok, string? Error) ForceHandOver(string junctionKey)
+		{
+			if (!active)
+				return (false, "Роспуск не запущен.");
+			if (string.IsNullOrEmpty(junctionKey))
+				return (false, "Не указана стрелка.");
+
+			JunctionState? state = null;
+			foreach (var candidate in junctionStates)
+			{
+				if (string.Equals(candidate.Key, junctionKey, StringComparison.Ordinal)
+					|| candidate.Key.StartsWith(junctionKey + "#", StringComparison.OrdinalIgnoreCase))
+				{
+					state = candidate;
+					break;
+				}
+			}
+
+			if (state == null)
+				return (false, "Стрелка не участвует в текущем роспуске.");
+			if (state.Queue.Count < 2)
+				return (false, "У стрелки нет следующего отцепа.");
+
+			Main.Warning($"Hump: switch {state.Key} force-released from cut {state.Queue[0].Cut.Number}");
+			state.Queue.RemoveAt(0);
+			state.StuckSince = -1f;
+			Sessions.AddTag(Tag);
+			return (true, null);
 		}
 
 		private void TickInternal(float now)
@@ -899,7 +975,14 @@ namespace DvMod.Gorka
 				Main.Log($"Hump: junction {state.Key} -> branch {branchIndex} for cut {head.Cut.Number} ({head.Change.BranchTrackId} -> {head.Change.ExitTrackId}); nearest {DescribeCutNearJunction(head.Cut, state)}");
 
 				if (state.Junction.selectedBranch != branchIndex)
-					Main.Warning($"Hump: junction {state.Key} did not accept branch {branchIndex}");
+				{
+					state.DeliveryFailed = true;
+					Main.Warning($"Hump: junction {state.Key} did not accept branch {branchIndex} (selected {state.Junction.selectedBranch})");
+				}
+				else
+				{
+					state.DeliveryFailed = false;
+				}
 			}
 			return changed;
 		}
@@ -1011,6 +1094,8 @@ namespace DvMod.Gorka
 						if (releasedGuids.Contains(car.CarGUID))
 							return false;
 					}
+					if (car != null && CarStraddlesJunction(car, state, out _))
+						return false;
 					double position = bogie.traveller.Span;
 					double distance = atStart ? position : span - position;
 					if (distance < gap)
@@ -1034,6 +1119,16 @@ namespace DvMod.Gorka
 				return false;
 
 			var cutCars = new HashSet<TrainCar>(cut.Cars);
+			foreach (var cutCar in cut.Cars)
+			{
+				if (cutCar == null)
+					continue;
+				if (CarStraddlesJunction(cutCar, state, out var straddleDetail))
+				{
+					blockedBy = straddleDetail;
+					return false;
+				}
+			}
 			var stem = state.Junction?.inBranch?.track;
 			bool stemIsApproach = stem != null
 				&& string.Equals(RailRouter.TrackId(stem), change.EntryTrackId, StringComparison.Ordinal);
@@ -1097,6 +1192,20 @@ namespace DvMod.Gorka
 			return false;
 		}
 
+		/// <summary>
+		/// True when the car covers the switch: the switch point lies under the
+		/// car body (plus a gap). While this holds the front bogie may already be
+		/// past the switch, so the switch must stay put until the car is clear.
+		/// </summary>
+		private static bool CarStraddlesJunction(TrainCar car, JunctionState state, out string? detail)
+		{
+			detail = null;
+			if (!JunctionSafety.CarCoversJunction(car, state.Junction))
+				return false;
+			detail = $"вагон {car.ID} ещё на стрелке";
+			return true;
+		}
+
 		/// <summary>Gap the released cut must keep from the switch, per switch settings.</summary>
 		private static float ReleaseGapFor(JunctionState state)
 		{
@@ -1110,7 +1219,7 @@ namespace DvMod.Gorka
 		/// <summary>Gap used before the switch itself is thrown.</summary>
 		private static float ThrowGapFor(JunctionState state)
 		{
-			return Math.Max(ClearanceMeters, ReleaseGapFor(state));
+			return Math.Max(JunctionSafety.Gap, ReleaseGapFor(state));
 		}
 
 		/// <summary>Compact description of the cut's closest bogie for the logs.</summary>
@@ -1851,6 +1960,7 @@ namespace DvMod.Gorka
 					new JProperty("exitIndex", exitIndex),
 					new JProperty("routePassed", routePassed),
 					new JProperty("physical", physicallyClear),
+					new JProperty("failed", state.DeliveryFailed),
 					new JProperty("state", stateText)));
 			}
 
@@ -1891,6 +2001,8 @@ namespace DvMod.Gorka
 				new JProperty("kind", Tag),
 				new JProperty("active", active),
 				new JProperty("finished", finished),
+				new JProperty("owner", owner),
+				new JProperty("ownerOnline", string.IsNullOrEmpty(owner) || Sessions.IsUserFresh(owner, TimeSpan.FromSeconds(30))),
 				new JProperty("start", plan.StartTrackId),
 				new JProperty("destinations", new JArray(plan.Destinations)),
 				new JProperty("cuts", cutsJson),

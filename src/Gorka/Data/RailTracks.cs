@@ -132,7 +132,16 @@ namespace DvMod.Gorka
 
 	public static class Junctions
 	{
-		private static string junctionPointJSON = string.Empty;
+		private sealed class JunctionPoint
+		{
+			public string Key = string.Empty;
+			public string Id = string.Empty;
+			public JToken Position = JValue.CreateNull();
+			public List<string?> Branches = new List<string?>();
+			public int Straight;
+		}
+
+		private static List<JunctionPoint>? junctionPoints;
 		private static string junctionPointSignature = string.Empty;
 		private static Junction[]? liveJunctions;
 		private static float liveJunctionsFetchedAt = -100f;
@@ -198,27 +207,54 @@ namespace DvMod.Gorka
 			if (!WorldStreamingInit.Instance || !WorldStreamingInit.IsLoaded)
 				throw new Exception("World not yet loaded");
 
+			// Occupancy changes while trains move, so it can not be cached
+			// together with the static geometry.
+			JunctionSafety.Refresh(force: true);
+
 			var live = GetLiveJunctions();
 			var signature = GetSignature(live);
-			if (string.IsNullOrEmpty(junctionPointJSON) || signature != junctionPointSignature)
+			if (junctionPoints == null || signature != junctionPointSignature)
 			{
-				junctionPointJSON = JsonConvert.SerializeObject(
-					live.Where(j => j != null).Select(j =>
+				var points = new List<JunctionPoint>();
+				foreach (var junction in live)
+				{
+					if (junction == null)
+						continue;
+
+					var moved = junction.position - WorldMover.currentMove;
+					var point = new JunctionPoint
 					{
-						var moved = j.position - WorldMover.currentMove;
-						return new JObject(
-							new JProperty("jid", JunctionKey(j)),
-							new JProperty("position", new World.Position(moved.x, moved.z).ToLatLon().ToJson()),
-							new JProperty("branches", (j.outBranches ?? new List<Junction.Branch>())
-								.Select(b => b?.track != null ? b.track.LogicTrack().ID.ToString() : null)),
-							new JProperty("straight", GetStraightBranch(j)),
-							new JProperty("id", j.junctionData.junctionIdLong)
-						);
-					})
-				);
+						Key = JunctionKey(junction),
+						Id = junction.junctionData.junctionIdLong,
+						Position = new World.Position(moved.x, moved.z).ToLatLon().ToJson(),
+						Straight = GetStraightBranch(junction),
+					};
+					foreach (var branch in junction.outBranches ?? new List<Junction.Branch>())
+						point.Branches.Add(branch?.track != null ? branch.track.LogicTrack().ID.ToString() : null);
+					points.Add(point);
+				}
+				junctionPoints = points;
 				junctionPointSignature = signature;
 			}
-			return junctionPointJSON;
+
+			var array = new JArray();
+			foreach (var point in junctionPoints)
+			{
+				var item = new JObject(
+					new JProperty("jid", point.Key),
+					new JProperty("position", point.Position),
+					new JProperty("branches", new JArray(point.Branches)),
+					new JProperty("straight", point.Straight),
+					new JProperty("id", point.Id)
+				);
+				if (JunctionSafety.IsOccupied(point.Key, out var carId))
+				{
+					item.Add(new JProperty("occupied", true));
+					item.Add(new JProperty("occupiedBy", carId));
+				}
+				array.Add(item);
+			}
+			return JsonConvert.SerializeObject(array);
 		}
 
 		/// <summary>
@@ -302,11 +338,18 @@ namespace DvMod.Gorka
 			if (!WorldStreamingInit.Instance || !WorldStreamingInit.IsLoaded)
 				throw new Exception("World not yet loaded");
 
+			JunctionSafety.Refresh();
 			var result = new JObject();
 			foreach (var junction in GetLiveJunctions())
 			{
-				if (junction != null)
-					result[JunctionKey(junction)] = (int)junction.selectedBranch;
+				if (junction == null)
+					continue;
+				string key = JunctionKey(junction);
+				bool occupied = JunctionSafety.IsOccupied(key, out var carId);
+				result[key] = new JObject(
+					new JProperty("branch", (int)junction.selectedBranch),
+					new JProperty("occupied", occupied),
+					new JProperty("occupiedBy", carId));
 			}
 			return result;
 		}

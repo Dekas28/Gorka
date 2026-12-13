@@ -612,8 +612,13 @@ function rebuildJunctionBranchTrackIds() {
 function addJunction(data) {
 	let entry = junctionsById.get(data.jid);
 	if (entry !== undefined) {
+		const wasOccupied = entry.occupied === true;
 		entry.branches = data.branches;
 		entry.straight = data.straight;
+		entry.occupied = data.occupied === true;
+		entry.occupiedBy = data.occupiedBy || '';
+		if (wasOccupied !== entry.occupied && entry.selectedBranch !== undefined)
+			updateJunctionOverlay(data.jid, entry.selectedBranch, entry.occupied, entry.occupiedBy);
 		return entry;
 	}
 	const marker = createJunctionMarker(data.position, data.jid, data.id);
@@ -623,6 +628,8 @@ function addJunction(data) {
 		marker,
 		branches: data.branches,
 		straight: data.straight,
+		occupied: data.occupied === true,
+		occupiedBy: data.occupiedBy || '',
 	};
 	junctionsById.set(data.jid, entry);
 	return entry;
@@ -642,11 +649,13 @@ function toggleJunction(jid) {
 	const url = new URL('/junction/toggle', location);
 	url.searchParams.set('jid', jid);
 	return fetch(url, { method: 'POST' })
-		.then(r => {
-			if (r.status === 403) console.warn('No permission to toggle junction ' + jid);
-			else if (r.status === 404) console.warn('Junction not found: ' + jid);
-
-			return r.json();
+		.then(r => r.json().catch(() => null).then(data => ({ status: r.status, data })))
+		.then(({ status, data }) => {
+			if (status === 403) console.warn('No permission to toggle junction ' + jid);
+			else if (status === 404) console.warn('Junction not found: ' + jid);
+			else if (status === 409 && data && data.error)
+				showRouteBanner(data.error, 'error', 5000);
+			return data;
 		})
 		.catch(err => {
 			console.error(`Failed to toggle junction ${jid}:`, err);
@@ -701,13 +710,20 @@ function createJunctionOverlay(jid) {
 	return svg;
 }
 
-function updateJunctionOverlay(jid, selectedBranch) {
+function updateJunctionOverlay(jid, selectedBranch, occupied, occupiedBy) {
 	const junction = junctionsById.get(jid);
 	if (!junction)
 		return;
 
+	junction.selectedBranch = selectedBranch;
+	junction.occupied = occupied === true;
+	junction.occupiedBy = occupiedBy || '';
+
 	junction.marker.getElement().innerHTML =
 		createJunctionShape(selectedBranch, junction.straight) + createJunctionLabel(jid);
+	junction.marker.getElement().title = junction.occupied
+		? `Стрелка занята вагоном ${junction.occupiedBy || '?'}`
+		: '';
 
 	const selectedTrackId = junction.branches ? junction.branches[selectedBranch] : undefined;
 	const selectedPolyLine = selectedTrackId ? trackPolyLines.get(selectedTrackId) : undefined;
@@ -721,6 +737,14 @@ function updateJunctionOverlay(jid, selectedBranch) {
 		otherPolyLine
 			.setStyle({ color: 'lightsteelblue', dashArray: "6 12" })
 			.bringToBack();
+
+	// Only the branch the switch currently points at is painted red when a car
+	// is standing on the switch. The switch marker itself stays as usual.
+	if (junction.occupied && selectedTrackId) {
+		const occupiedPolyLine = trackPolyLines.get(selectedTrackId);
+		if (occupiedPolyLine)
+			occupiedPolyLine.setStyle({ color: '#ff2d2d', dashArray: null, weight: 5 }).bringToFront();
+	}
 }
 
 function getJunctionOverlayBounds(position) {
@@ -789,10 +813,15 @@ function updateAllJunctions(states) {
 	}
 
 	for (const [jid, state] of Object.entries(states)) {
-		if (junctionsById.has(jid))
-			updateJunctionOverlay(jid, state);
-		else
+		if (!junctionsById.has(jid)) {
 			requestJunctionRefresh();
+			continue;
+		}
+		if (state !== null && typeof state === 'object') {
+			updateJunctionOverlay(jid, state.branch, state.occupied === true, state.occupiedBy);
+		} else {
+			updateJunctionOverlay(jid, state);
+		}
 	}
 }
 
@@ -1010,6 +1039,19 @@ function humpIsActive() {
 	return !!(humpState && humpState.active);
 }
 
+// Only the dispatcher who started the hump may control or stop it.
+function humpOwner(state) {
+	return state && typeof state.owner === 'string' ? state.owner : '';
+}
+
+function humpCanControl(state) {
+	if (!state || !state.active)
+		return true;
+	const owner = humpOwner(state);
+	const user = typeof state.user === 'string' ? state.user : '';
+	return owner === '' || user === '' || owner === user;
+}
+
 function humpActiveCuts() {
 	return humpState && Array.isArray(humpState.cuts) ? humpState.cuts : [];
 }
@@ -1079,6 +1121,58 @@ function updateHumpHighlights() {
 	}
 }
 
+// Compact escape hatch: when a switch is waiting for the previous cut, the
+// dispatcher can hand it over to the next cut manually.
+function appendHumpSwitchActions(status, state, extra) {
+	if (!state || !state.active || !Array.isArray(state.junctions))
+		return;
+
+	const waiting = state.junctions.filter(j => j && (j.state === 'waiting-clearance' || j.state === 'blocked' || j.failed === true));
+	for (const junction of waiting.slice(0, 3)) {
+		const row = document.createElement('div');
+		row.className = 'humpStatusSwitch';
+
+		const label = document.createElement('span');
+		const name = String(junction.id || '').split('#')[0];
+		const reason = junction.failed === true
+			? 'не перевелась'
+			: (junction.state === 'blocked' ? 'занята' : 'ждём отцепа');
+		label.textContent = `Стрелка ${name}: ${reason}`;
+
+		const button = document.createElement('button');
+		button.type = 'button';
+		button.className = 'humpSmallButton';
+		button.textContent = 'Перевести';
+		button.title = 'Принудительно передать стрелку следующему отцепу';
+		button.addEventListener('click', () => forceHumpJunction(junction.id, extra));
+
+		row.append(label, button);
+		status.appendChild(row);
+	}
+}
+
+async function forceHumpJunction(junctionId, extra) {
+	try {
+		const url = new URL(extra ? '/hump/extra/skip' : '/hump/skip', location);
+		const response = await fetch(url, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ junction: junctionId }),
+		});
+		const data = await response.json().catch(() => null);
+		if (!response.ok)
+			throw new Error((data && data.error) || `HTTP ${response.status}`);
+		if (data && typeof data === 'object') {
+			if (extra)
+				applyHumpExtraState(data);
+			else
+				applyHumpState(data);
+		}
+	} catch (error) {
+		showRouteBanner(`Не удалось перевести стрелку: ${error.message}`, 'error', 6000);
+	}
+}
+
 function renderHumpStatus() {
 	const status = document.getElementById('humpStatus');
 	if (status === null)
@@ -1136,6 +1230,8 @@ function renderHumpStatus() {
 		hint.textContent = 'Выберите «Расформирование с пути», добавьте «Пути для расформирования» и заполните таблицу отцепов.';
 		status.appendChild(hint);
 	}
+
+	appendHumpSwitchActions(status, humpState, false);
 }
 
 function humpLogLine(entry) {
@@ -1314,11 +1410,9 @@ function renderHumpPanel() {
 
 	const prepare = document.getElementById('humpPrepareButton');
 	if (prepare !== null) {
-		prepare.disabled = active;
+		prepare.disabled = false;
 		prepare.classList.toggle('humpActionActive', humpPrepareMode);
-		prepare.title = active
-			? 'Сначала остановите роспуск'
-			: 'Перекрыть рукава и отпустить тормоза у состава';
+		prepare.title = 'Перекрыть рукава и отпустить тормоза у состава';
 	}
 
 	const pickDest = document.getElementById('humpPickDestButton');
@@ -1337,10 +1431,14 @@ function renderHumpPanel() {
 
 	const run = document.getElementById('humpRunButton');
 	if (run !== null) {
+		const owner = humpOwner(humpState);
+		const canControl = humpCanControl(humpState);
 		run.classList.toggle('humpRunActive', active);
-		run.disabled = humpBusy || (!active && !canStartHump());
+		run.classList.toggle('humpRunOwned', active && !canControl);
+		run.disabled = humpBusy || (!active && !canStartHump()) || (active && !canControl);
+		run.textContent = active ? (owner ? `Роспуск (${owner})` : 'Роспуск') : 'Начать';
 		run.title = active
-			? 'Остановить роспуск'
+			? (canControl ? 'Остановить роспуск' : `Роспуск ведёт ${owner}`)
 			: (canStartHump()
 				? 'Начать роспуск'
 				: (auto
@@ -1682,13 +1780,19 @@ function applyHumpState(data) {
 		data.cuts,
 		data.currentCutId,
 		data.log,
+		data.owner,
+		data.user,
+		data.status,
+		Array.isArray(data.junctions)
+			? data.junctions.map(j => `${j.id}:${j.state}:${j.failed}`)
+			: null,
 	]);
 	const needRender = signature !== humpStateSignature;
 	const wasActive = !!(humpState && humpState.active);
 	humpState = data;
 	humpStateSignature = signature;
 
-	if (data.active && humpPrepareMode)
+	if (data.active && !wasActive && humpPrepareMode)
 		setHumpPrepareMode(false);
 
 	// When the run ends, drop the local run information so every client sees
@@ -1864,6 +1968,8 @@ function renderHumpExtraStatus() {
 		hint.textContent = 'Выберите «Расформирование с пути», добавьте «Пути для расформирования» и заполните таблицу отцепов.';
 		status.appendChild(hint);
 	}
+
+	appendHumpSwitchActions(status, humpExtraState, true);
 }
 
 function renderHumpExtraLog() {
@@ -2018,10 +2124,14 @@ function renderHumpExtraPanel() {
 
 	const run = document.getElementById('humpExtraRunButton');
 	if (run !== null) {
+		const owner = humpOwner(humpExtraState);
+		const canControl = humpCanControl(humpExtraState);
 		run.classList.toggle('humpRunActive', active);
-		run.disabled = humpExtraBusy || (!active && !canStartHumpExtra());
+		run.classList.toggle('humpRunOwned', active && !canControl);
+		run.disabled = humpExtraBusy || (!active && !canStartHumpExtra()) || (active && !canControl);
+		run.textContent = active ? (owner ? `Роспуск (${owner})` : 'Роспуск') : 'Начать';
 		run.title = active
-			? 'Остановить роспуск'
+			? (canControl ? 'Остановить роспуск' : `Роспуск ведёт ${owner}`)
 			: (canStartHumpExtra()
 				? 'Начать роспуск'
 				: 'Заполните путь начала, пути окончания и таблицу');
@@ -2325,6 +2435,12 @@ function applyHumpExtraState(data) {
 		data.cuts,
 		data.currentCutId,
 		data.log,
+		data.owner,
+		data.user,
+		data.status,
+		Array.isArray(data.junctions)
+			? data.junctions.map(j => `${j.id}:${j.state}:${j.failed}`)
+			: null,
 	]);
 	const needRender = signature !== humpExtraStateSignature;
 	humpExtraState = data;
@@ -4266,14 +4382,21 @@ function requestRoute(fromTrackId, toTrackId) {
 	url.searchParams.set('from', fromTrackId);
 	url.searchParams.set('to', toTrackId);
 	return fetch(url, { method: 'POST' })
-		.then(r => {
-			if (r.status === 403)
+		.then(r => r.json().catch(() => null).then(data => ({ status: r.status, data })))
+		.then(({ status, data }) => {
+			if (status === 403)
 				throw new Error('No permission to set routes');
-			if (r.status === 404)
+			if (status === 404)
 				return null;
-			if (!r.ok)
-				throw new Error(`Route request failed (${r.status})`);
-			return r.json();
+			if (status === 409 && data && data.error) {
+				const names = data.junctions && Array.isArray(data.junctions)
+					? data.junctions.map(j => j.name || j.id).join(', ')
+					: '';
+				throw new Error(names ? `${data.error} ${names}` : data.error);
+			}
+			if (status < 200 || status >= 300)
+				throw new Error(`Route request failed (${status})`);
+			return data;
 		});
 }
 

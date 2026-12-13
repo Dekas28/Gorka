@@ -172,11 +172,85 @@ namespace DvMod.Gorka
 
         public static async Task<string> GetUpdates(string username, string sessionId)
         {
-            var tags = await GetTags(username, sessionId).ConfigureAwait(false);
-            // All data getters below touch Unity objects, so they must run on the main thread.
-            return await Updater.RunOnMainThread(() =>
-                JsonConvert.SerializeObject(tags.ToDictionary(tag => GetFrontendTagName(tag), tag => GetUpdateForTag(tag)))
-            ).ConfigureAwait(false);
+            BeginRequest(username);
+            try
+            {
+                Touch(username);
+                var tags = await GetTags(username, sessionId).ConfigureAwait(false);
+                // All data getters below touch Unity objects, so they must run on the main thread.
+                return await Updater.RunOnMainThread(() =>
+                {
+                    var updates = tags.ToDictionary(tag => GetFrontendTagName(tag), tag => GetUpdateForTag(tag));
+                    // The hump state needs the requesting dispatcher to work out
+                    // whether this client owns the run.
+                    foreach (var humpKey in new[] { "hump", "humpExtra" })
+                    {
+                        if (updates.TryGetValue(humpKey, out var value) && value is JObject state)
+                            state["user"] = username;
+                    }
+                    return JsonConvert.SerializeObject(updates);
+                }).ConfigureAwait(false);
+            }
+            finally
+            {
+                EndRequest(username);
+            }
+        }
+
+        private static readonly Dictionary<string, DateTime> lastSeen = new Dictionary<string, DateTime>(StringComparer.Ordinal);
+        private static readonly Dictionary<string, int> activeRequests = new Dictionary<string, int>(StringComparer.Ordinal);
+
+        /// <summary>Marks the dispatcher as present; any request is enough.</summary>
+        public static void Touch(string? username)
+        {
+            if (string.IsNullOrEmpty(username))
+                return;
+            lock (allSesssionsLock)
+                lastSeen[username!] = DateTime.UtcNow;
+        }
+
+        private static void BeginRequest(string? username)
+        {
+            if (string.IsNullOrEmpty(username))
+                return;
+            lock (allSesssionsLock)
+            {
+                activeRequests.TryGetValue(username!, out int active);
+                activeRequests[username!] = active + 1;
+                lastSeen[username!] = DateTime.UtcNow;
+            }
+        }
+
+        private static void EndRequest(string? username)
+        {
+            if (string.IsNullOrEmpty(username))
+                return;
+            lock (allSesssionsLock)
+            {
+                if (!activeRequests.TryGetValue(username!, out int active))
+                    return;
+                if (active <= 1)
+                    activeRequests.Remove(username!);
+                else
+                    activeRequests[username!] = active - 1;
+                lastSeen[username!] = DateTime.UtcNow;
+            }
+        }
+
+        /// <summary>
+        /// True when the dispatcher has an open updates request or was seen
+        /// within <paramref name="maxAge"/>. Used to release a forgotten hump.
+        /// </summary>
+        public static bool IsUserFresh(string? username, TimeSpan maxAge)
+        {
+            if (string.IsNullOrEmpty(username))
+                return false;
+            lock (allSesssionsLock)
+            {
+                if (activeRequests.TryGetValue(username!, out int active) && active > 0)
+                    return true;
+                return lastSeen.TryGetValue(username!, out var seen) && DateTime.UtcNow - seen <= maxAge;
+            }
         }
     }
 }

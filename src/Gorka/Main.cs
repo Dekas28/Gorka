@@ -117,6 +117,7 @@ namespace DvMod.Gorka
         private static void Stop()
         {
             HumpYard.Reset();
+            JunctionSafety.Reset();
             CarUpdater.Stop();
             Updater.Destroy();
             HttpServer.Destroy();

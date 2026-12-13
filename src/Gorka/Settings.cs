@@ -19,12 +19,14 @@ namespace DvMod.Gorka
         public float kzpRefreshSeconds = 3f;
         public float junctionReleaseGap = 1.0f;
         public float junctionExtraGap = 2.5f;
+        public float junctionSafeGap = 2.5f;
         public string junctionExtraGapSwitches = "S-0412-HB";
 
         private string? standardCarLengthText;
         private string? kzpRefreshSecondsText;
         private string? junctionReleaseGapText;
         private string? junctionExtraGapText;
+        private string? junctionSafeGapText;
 
         public readonly string? version = Main.mod?.Info.Version;
 
@@ -124,6 +126,17 @@ namespace DvMod.Gorka
 
             GUILayout.Label("Роспуск: стрелки с увеличенным зазором (через запятую)");
             junctionExtraGapSwitches = GUILayout.TextField(junctionExtraGapSwitches ?? "");
+
+            GUILayout.Label("Стрелки: зазор занятости, м (по умолчанию 2.5)");
+            if (junctionSafeGapText == null)
+                junctionSafeGapText = junctionSafeGap.ToString("0.0", CultureInfo.InvariantCulture);
+            junctionSafeGapText = GUILayout.TextField(junctionSafeGapText, maxLength: 5);
+            if (float.TryParse(junctionSafeGapText, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedSafeGap)
+                || float.TryParse(junctionSafeGapText, NumberStyles.Float, CultureInfo.CurrentCulture, out parsedSafeGap))
+            {
+                if (parsedSafeGap >= 0.5f && parsedSafeGap <= 10f)
+                    junctionSafeGap = parsedSafeGap;
+            }
 
             featureFlags.Draw();
 

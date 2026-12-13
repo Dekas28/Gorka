@@ -816,10 +816,35 @@ tr.humpCutSelectable:hover td {
 	cursor: default;
 }
 .humpRunButton.humpRunActive {
+	/* keep in sync with the run button state in main.js */
 	border-color: #1f9d63;
 	background: #2ecc71;
 	color: #062b12;
 	animation: humpPulse 1.5s infinite;
+}
+
+/* The hump is running under another dispatcher: visible but not clickable. */
+.humpRunButton.humpRunOwned,
+.humpRunButton.humpRunOwned:disabled {
+	border-color: #6b7280;
+	background: #d1d5db;
+	color: #374151;
+	animation: none;
+	opacity: 0.8;
+}
+
+.humpStatusSwitch {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	margin-top: 4px;
+	font-size: 12px;
+	opacity: 0.95;
+}
+
+.humpStatusSwitch .humpSmallButton {
+	flex: 0 0 auto;
 }
 @keyframes humpPulse {
 	0%, 100% { box-shadow: 0 0 0 0 rgba(46, 204, 113, 0.5); }
