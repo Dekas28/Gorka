@@ -11,8 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - "Подготовить к роспуску" button in the hump tab: pick a train, close every
   brake hose cock (cars and locomotives) and release handbrakes/brake
-  cylinders for the whole consist. Couplers are not touched; the player cuts
-  the train manually.
+  cylinders for the cars. Locomotives and tenders stay braked to hold the
+  consist. Couplers are not touched; the player cuts the train manually.
 
 ## [0.1.4] - 2026-12-12
 

@@ -2980,7 +2980,9 @@ async function prepareTrain(carId) {
 		if (!response.ok || (data && data.error))
 			throw new Error((data && data.error) || `Не удалось подготовить состав (${response.status})`);
 		showRouteBanner(
-			`Состав подготовлен: ${data.cars} ваг., рукавов ${data.hoses}, тормозов ${data.brakes}. Расцепляйте отцепы вручную.`,
+			`Состав подготовлен: ${data.cars} ваг., рукавов ${data.hoses}, тормозов ${data.brakes}.` +
+			(data.locomotives > 0 ? ' Локомотив оставлен заторможенным.' : '') +
+			' Расцепляйте отцепы вручную.',
 			'ok', 7000);
 	} catch (error) {
 		showRouteBanner(error.message, 'error', 7000);

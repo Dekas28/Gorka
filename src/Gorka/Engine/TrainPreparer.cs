@@ -1,3 +1,4 @@
+using DV.ThingTypes;
 using DV.Utils;
 using Newtonsoft.Json.Linq;
 using System;
@@ -33,6 +34,7 @@ namespace DvMod.Gorka
 			int cars = 0;
 			int hoses = 0;
 			int brakes = 0;
+			int locomotives = 0;
 
 			foreach (var member in trainset.cars)
 			{
@@ -55,6 +57,16 @@ namespace DvMod.Gorka
 					hoses++;
 				}
 
+				// Keep the locomotive (and its tender) braked so it holds the
+				// consist while the cars are prepared for shunting.
+				bool isLocomotive = member.IsLoco
+					|| (member.carLivery != null && CarTypes.IsTender(member.carLivery));
+				if (isLocomotive)
+				{
+					locomotives++;
+					continue;
+				}
+
 				if (brake.hasHandbrake)
 					brake.SetHandbrakePosition(0f);
 
@@ -67,13 +79,14 @@ namespace DvMod.Gorka
 			}
 
 			Sessions.AddTag("cars");
-			Main.Log($"Train prepared: {cars} cars, {hoses} hose cocks closed, {brakes} brakes released");
+			Main.Log($"Train prepared: {cars} cars, {hoses} hose cocks closed, {brakes} car brakes released, {locomotives} locomotives left braked");
 
 			return (true, null, new JObject(
 				new JProperty("ok", true),
 				new JProperty("cars", cars),
 				new JProperty("hoses", hoses),
-				new JProperty("brakes", brakes)));
+				new JProperty("brakes", brakes),
+				new JProperty("locomotives", locomotives)));
 		}
 	}
 }
