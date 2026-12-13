@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.6] - 2026-12-13
+
+### Fixed
+
+- Changing the network port in UMM now actually writes `serverPort` and
+  `Settings.xml`; the settings window shows «Порт сохранён. Перезапустите игру».
+- KZP now counts cars by the game's actual `CurrentTrack`, not by a 4 m
+  distance to the track. Cars on switches or adjacent parallel tracks no
+  longer inflate the count.
+- The map player blips now include all players from the Multiplayer mod
+  (host and clients) through the `MPAPI` bridge, not only the local player.
+
 ## [0.1.5] - 2026-12-13
 
 ### Added

@@ -2581,8 +2581,11 @@ function kzpTrackData(trackId) {
 	for (const car of allCarData.values()) {
 		if (car === null || !Array.isArray(car.position))
 			continue;
+		const carTrackId = typeof car.trackId === 'string' && car.trackId.length > 0 ? car.trackId : null;
+		if (carTrackId !== null && carTrackId !== trackId)
+			continue;
 		const projection = kzpProject(car.position, oriented);
-		if (projection === null || projection.distance > 4)
+		if (projection === null || (carTrackId === null && projection.distance > 4))
 			continue;
 
 		const length = Number(car.length) || 0;

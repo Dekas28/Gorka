@@ -38,6 +38,18 @@ namespace DvMod.Gorka
             uncommittedPort = GUILayout.TextField(uncommittedPort, maxLength: 5);
             uncommittedPort = new string(uncommittedPort.Where(c => char.IsDigit(c)).ToArray());
             bool isValidPort = int.TryParse(uncommittedPort, out var parsed) && parsed >= 1024 && parsed <= 65535;
+            if (isValidPort)
+            {
+                if (parsed != serverPort)
+                {
+                    serverPort = parsed;
+                    message = "Порт сохранён. Перезапустите игру.";
+                }
+            }
+            else
+            {
+                message = "Порт должен быть 1024-65535";
+            }
 
             GUILayout.BeginHorizontal();
             GUILayout.Label(message);

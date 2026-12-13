@@ -19,8 +19,9 @@ namespace DvMod.Gorka
         public readonly bool handbrake;
         public readonly float speed;
         public readonly int trainsetId;
+        public readonly string? trackId;
 
-        protected CarData(string guid, float length, World.LatLon latlon, float rotation, string? jobId, string? destinationYardId, TrainCarType carType, bool handbrake, float speed, int trainsetId)
+        protected CarData(string guid, float length, World.LatLon latlon, float rotation, string? jobId, string? destinationYardId, TrainCarType carType, bool handbrake, float speed, int trainsetId, string? trackId)
         {
             this.guid = guid;
             this.latlon = latlon;
@@ -32,6 +33,7 @@ namespace DvMod.Gorka
             this.handbrake = handbrake;
             this.speed = speed;
             this.trainsetId = trainsetId;
+            this.trackId = trackId;
         }
 
         protected static bool IsHandbrakeApplied(TrainCar trainCar) =>
@@ -54,7 +56,8 @@ namespace DvMod.Gorka
                 carType: trainCar.carType,
                 handbrake: IsHandbrakeApplied(trainCar),
                 speed: trainCar.GetForwardSpeed(),
-                trainsetId: trainCar.trainset?.id ?? -1);
+                trainsetId: trainCar.trainset?.id ?? -1,
+                trackId: trainCar.logicCar?.CurrentTrack?.ID?.ToString());
         }
 
         public virtual JObject ToJson()
@@ -67,6 +70,7 @@ namespace DvMod.Gorka
                 new JProperty("handbrake", handbrake),
                 new JProperty("speed", Math.Round(speed * 3.6, 1)),
                 new JProperty("trainsetId", trainsetId),
+                new JProperty("trackId", trackId),
                 new JProperty("destinationYardId", destinationYardId)
             );
         }
@@ -158,7 +162,8 @@ namespace DvMod.Gorka
             carType: trainCar.carType,
             handbrake: IsHandbrakeApplied(trainCar),
             speed: trainCar.GetForwardSpeed(),
-            trainsetId: trainCar.trainset?.id ?? -1)
+            trainsetId: trainCar.trainset?.id ?? -1,
+            trackId: trainCar.logicCar?.CurrentTrack?.ID?.ToString())
         {
             ILocomotiveRemoteControl controller = trainCar.GetComponent<ILocomotiveRemoteControl>();
             canCouple = controller.IsCouplerInRange(ExternalCouplingHandler.COUPLING_RANGE);
