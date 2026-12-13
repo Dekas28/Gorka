@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- "Подготовить к роспуску" button in the hump tab: pick a train, close every
+  brake hose cock (cars and locomotives) and release handbrakes/brake
+  cylinders for the whole consist. Couplers are not touched; the player cuts
+  the train manually.
+
 ## [0.1.4] - 2026-12-12
 
 ### Added

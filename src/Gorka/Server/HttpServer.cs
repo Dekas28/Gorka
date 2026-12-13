@@ -642,6 +642,28 @@ namespace DvMod.Gorka
 				}
 			}
 
+			if (action == "prepare")
+			{
+				if (hump.IsActive)
+				{
+					context.Response.StatusCode = 400;
+					Render200(context, new JObject(new JProperty("error", "Сначала остановите роспуск.")));
+					return;
+				}
+
+				string guid = request.QueryString["guid"] ?? payload["guid"]?.Value<string>() ?? string.Empty;
+				var prepared = await Updater.RunOnMainThread(() => TrainPreparer.Prepare(guid)).ConfigureAwait(false);
+				if (!prepared.Ok)
+				{
+					context.Response.StatusCode = 400;
+					Render200(context, new JObject(new JProperty("error", prepared.Error ?? "Не удалось подготовить состав.")));
+					return;
+				}
+
+				Render200(context, prepared.Result ?? new JObject(new JProperty("ok", true)));
+				return;
+			}
+
 			(bool Ok, string? Error) result;
 			switch (action)
 			{

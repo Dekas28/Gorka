@@ -1,0 +1,79 @@
+using DV.Utils;
+using Newtonsoft.Json.Linq;
+using System;
+using System.Linq;
+
+namespace DvMod.Gorka
+{
+	/// <summary>
+	/// Prepares a coupled trainset for hump shunting: closes every brake hose
+	/// cock and releases the handbrakes and brake cylinders. Couplers are left
+	/// untouched so the player can cut the train manually.
+	/// </summary>
+	public static class TrainPreparer
+	{
+		public static (bool Ok, string? Error, JObject? Result) Prepare(string? guid)
+		{
+			if (string.IsNullOrEmpty(guid))
+				return (false, "Не выбран вагон.", null);
+
+			var registry = TrainCarRegistry.Instance;
+			if (registry == null)
+				return (false, "Список вагонов ещё не загружен.", null);
+
+			var car = registry.logicCarToTrainCar.Values
+				.FirstOrDefault(item => item != null && string.Equals(item.CarGUID, guid, StringComparison.Ordinal));
+			if (car == null)
+				return (false, "Вагон не найден.", null);
+
+			var trainset = car.trainset;
+			if (trainset == null || trainset.cars == null)
+				return (false, "Состав не найден.", null);
+
+			int cars = 0;
+			int hoses = 0;
+			int brakes = 0;
+
+			foreach (var member in trainset.cars)
+			{
+				if (member == null)
+					continue;
+				cars++;
+
+				var brake = member.brakeSystem;
+				if (brake == null)
+					continue;
+
+				if (brake.Front != null)
+				{
+					brake.Front.SetCock(false);
+					hoses++;
+				}
+				if (brake.Rear != null)
+				{
+					brake.Rear.SetCock(false);
+					hoses++;
+				}
+
+				if (brake.hasHandbrake)
+					brake.SetHandbrakePosition(0f);
+
+				brake.trainBrakePosition = 0f;
+				brake.independentBrakePosition = 0f;
+				brake.ReleaseBrakeCylinderPressure();
+				brake.ClearCylinderPressure();
+				brake.controlReservoirPressureReleased = true;
+				brakes++;
+			}
+
+			Sessions.AddTag("cars");
+			Main.Log($"Train prepared: {cars} cars, {hoses} hose cocks closed, {brakes} brakes released");
+
+			return (true, null, new JObject(
+				new JProperty("ok", true),
+				new JProperty("cars", cars),
+				new JProperty("hoses", hoses),
+				new JProperty("brakes", brakes)));
+		}
+	}
+}

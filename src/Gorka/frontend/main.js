@@ -637,7 +637,7 @@ const junctionsReady = tracksReady
 	});
 
 function toggleJunction(jid) {
-	if (humpPickMode !== null || humpExtraPickMode !== null || humpTrainPickMode)
+	if (humpPickMode !== null || humpExtraPickMode !== null || humpTrainPickMode || humpPrepareMode)
 		return;
 	const url = new URL('/junction/toggle', location);
 	url.searchParams.set('jid', jid);
@@ -810,6 +810,7 @@ sidebar.addPanel({
 				<option value="carNumber">Номер вагона</option>
 			</select>
 		</div>
+		<button id="humpPrepareButton" type="button" class="humpPrepareButton">Подготовить к роспуску</button>
 		<div id="humpAssignmentsSection" class="humpAssignmentsSection">
 			<button id="humpAssignmentsToggle" type="button" class="humpAssignmentsToggle">Таблица разметки ▾</button>
 			<div id="humpAssignmentsBody" class="humpAssignmentsBody" style="display:none">
@@ -944,6 +945,7 @@ let humpMarksFileName = null;
 let humpStationPaths = {};
 let humpAllStationPaths = {};
 let humpTrainPickMode = false;
+let humpPrepareMode = false;
 let humpAutoCars = [];
 let humpAutoAllCuts = [];
 let humpAutoCuts = [];
@@ -1310,6 +1312,15 @@ function renderHumpPanel() {
 		pickStart.classList.toggle('humpActionActive', humpPickMode === 'start');
 	}
 
+	const prepare = document.getElementById('humpPrepareButton');
+	if (prepare !== null) {
+		prepare.disabled = active;
+		prepare.classList.toggle('humpActionActive', humpPrepareMode);
+		prepare.title = active
+			? 'Сначала остановите роспуск'
+			: 'Перекрыть рукава и отпустить тормоза у состава';
+	}
+
 	const pickDest = document.getElementById('humpPickDestButton');
 	if (pickDest !== null) {
 		pickDest.disabled = active;
@@ -1357,6 +1368,8 @@ function renderHumpPanel() {
 
 function setHumpPickMode(mode) {
 	if (mode !== null) {
+		if (humpPrepareMode)
+			setHumpPrepareMode(false);
 		if (humpExtraPickMode !== null)
 			setHumpExtraPickMode(null);
 		if (humpTrainPickMode)
@@ -1674,6 +1687,9 @@ function applyHumpState(data) {
 	const wasActive = !!(humpState && humpState.active);
 	humpState = data;
 	humpStateSignature = signature;
+
+	if (data.active && humpPrepareMode)
+		setHumpPrepareMode(false);
 
 	// When the run ends, drop the local run information so every client sees
 	// the same clean panel. The server-side log is kept for review.
@@ -2037,6 +2053,8 @@ function updateHumpExtraHighlights() {
 
 function setHumpExtraPickMode(mode) {
 	if (mode !== null) {
+		if (humpPrepareMode)
+			setHumpPrepareMode(false);
 		if (humpPickMode !== null)
 			setHumpPickMode(null);
 		if (humpTrainPickMode)
@@ -2946,8 +2964,64 @@ function setHumpMode(mode) {
 	renderHumpPanel();
 }
 
+async function prepareTrain(carId) {
+	const carData = allCarData.get(carId);
+	if (!carData || !carData.guid) {
+		showRouteBanner('Не удалось определить вагон', 'error', 5000);
+		return;
+	}
+
+	setHumpPrepareMode(false);
+	try {
+		const url = new URL('/hump/prepare', location);
+		url.searchParams.set('guid', carData.guid);
+		const response = await fetch(url, { method: 'POST' });
+		const data = await response.json().catch(() => null);
+		if (!response.ok || (data && data.error))
+			throw new Error((data && data.error) || `Не удалось подготовить состав (${response.status})`);
+		showRouteBanner(
+			`Состав подготовлен: ${data.cars} ваг., рукавов ${data.hoses}, тормозов ${data.brakes}. Расцепляйте отцепы вручную.`,
+			'ok', 7000);
+	} catch (error) {
+		showRouteBanner(error.message, 'error', 7000);
+	}
+}
+
+function setHumpPrepareMode(enabled) {
+	if (enabled) {
+		if (humpPickMode !== null)
+			setHumpPickMode(null);
+		if (humpTrainPickMode)
+			setHumpTrainPickMode(false);
+		if (humpExtraPickMode !== null)
+			setHumpExtraPickMode(null);
+		if (routeShiftMode)
+			setRouteShiftMode(false);
+		if (handbrakeMode)
+			toggleHandbrakeMode();
+		if (trainInfoMode)
+			setTrainInfoMode(false);
+	}
+
+	humpPrepareMode = enabled;
+	const button = document.getElementById('humpPrepareButton');
+	if (button !== null)
+		button.classList.toggle('humpActionActive', enabled);
+	updateRouteCursor();
+	if (enabled) {
+		showRouteBanner(
+			'Кликните по вагону или локомотиву, чтобы перекрыть рукава и отпустить тормоза' +
+			'<span class="routeBanner-hint">Esc — отмена</span>',
+			'info', 0);
+	} else {
+		hideRouteBanner();
+	}
+}
+
 function setHumpTrainPickMode(enabled) {
 	if (enabled) {
+		if (humpPrepareMode)
+			setHumpPrepareMode(false);
 		if (humpPickMode !== null)
 			setHumpPickMode(null);
 		if (routeShiftMode)
@@ -3035,6 +3109,10 @@ function humpAutoPlanPayload() {
 function currentHumpPayload() {
 	return humpMode === 'auto' ? humpAutoPlanPayload() : humpPlanPayload();
 }
+
+const humpPrepareButton = document.getElementById('humpPrepareButton');
+if (humpPrepareButton !== null)
+	humpPrepareButton.addEventListener('click', () => setHumpPrepareMode(!humpPrepareMode));
 
 const humpPickStartButton = document.getElementById('humpPickStartButton');
 if (humpPickStartButton !== null)
@@ -3675,6 +3753,8 @@ let trainInfoRequestId = 0;
 
 function setTrainInfoMode(enabled) {
 	if (enabled) {
+		if (humpPrepareMode)
+			setHumpPrepareMode(false);
 		if (humpExtraPickMode !== null)
 			setHumpExtraPickMode(null);
 		if (humpTrainPickMode)
@@ -3848,6 +3928,8 @@ sidebar.on('content', e => {
 			toggleHandbrakeMode();
 		return;
 	}
+	if (humpPrepareMode)
+		setHumpPrepareMode(false);
 	if (humpPickMode !== null)
 		setHumpPickMode(null);
 	if (humpTrainPickMode)
@@ -3856,6 +3938,8 @@ sidebar.on('content', e => {
 		setTrainInfoMode(false);
 });
 sidebar.on('closing', () => {
+	if (humpPrepareMode)
+		setHumpPrepareMode(false);
 	if (humpPickMode !== null)
 		setHumpPickMode(null);
 	if (humpTrainPickMode)
@@ -3881,7 +3965,7 @@ function hideRouteBanner() {
 // Virtual "held Shift": lets touch/mouse-only users select route endpoints
 // without keeping the keyboard key pressed.
 function updateRouteCursor() {
-	map.getContainer().classList.toggle('routeShiftOn', routeShiftMode || routeShiftKeyDown || handbrakeMode || handbrakeKeyDown || trainInfoMode || humpPickMode !== null || humpExtraPickMode !== null || humpTrainPickMode);
+	map.getContainer().classList.toggle('routeShiftOn', routeShiftMode || routeShiftKeyDown || handbrakeMode || handbrakeKeyDown || trainInfoMode || humpPickMode !== null || humpExtraPickMode !== null || humpTrainPickMode || humpPrepareMode);
 }
 
 function setRouteShiftMode(enabled) {
@@ -3927,6 +4011,8 @@ window.addEventListener('blur', () => {
 
 function toggleRouteShiftMode() {
 	const enabled = !routeShiftMode;
+	if (enabled && humpPrepareMode)
+		setHumpPrepareMode(false);
 	if (enabled && humpExtraPickMode !== null)
 		setHumpExtraPickMode(null);
 	if (enabled && humpTrainPickMode)
@@ -3951,6 +4037,8 @@ function toggleRouteShiftMode() {
 
 function toggleHandbrakeMode() {
 	handbrakeMode = !handbrakeMode;
+	if (handbrakeMode && humpPrepareMode)
+		setHumpPrepareMode(false);
 	if (handbrakeMode && humpExtraPickMode !== null)
 		setHumpExtraPickMode(null);
 	if (handbrakeMode && humpTrainPickMode)
@@ -4262,6 +4350,8 @@ map.on('click', e => {
 document.addEventListener('keydown', e => {
 	if (e.key !== 'Escape')
 		return;
+	if (humpPrepareMode)
+		setHumpPrepareMode(false);
 	if (humpTrainPickMode)
 		setHumpTrainPickMode(false);
 	if (humpExtraPickMode !== null)
@@ -5016,6 +5106,11 @@ function createNewCar(carId, carData) {
 		getCarOverlayBounds(carId, carData),
 		{ interactive: true, bubblingMouseEvents: false })
 		.addEventListener('click', e => {
+			if (humpPrepareMode) {
+				prepareTrain(carId);
+				return;
+			}
+
 			if (humpTrainPickMode) {
 				selectHumpTrain(carId);
 				return;
