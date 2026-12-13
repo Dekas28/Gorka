@@ -155,7 +155,7 @@ namespace DvMod.Gorka
 		public static Junction[] GetLiveJunctions()
 		{
 			float now = Time.realtimeSinceStartup;
-			if (liveJunctions != null && now - liveJunctionsFetchedAt < 1f)
+			if (liveJunctions != null && now - liveJunctionsFetchedAt < 10f)
 				return liveJunctions;
 
 			var registry = RailTrackRegistry.Instance;

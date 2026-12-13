@@ -25,6 +25,9 @@ namespace DvMod.Gorka
 		private static readonly Dictionary<string, string> coveredBy = new Dictionary<string, string>(StringComparer.Ordinal);
 		private static string occupancySignature = string.Empty;
 		private static float lastRefresh = -100f;
+		private static readonly Dictionary<int, RailTrackBogiesOnTrack?> bogiesCache = new Dictionary<int, RailTrackBogiesOnTrack?>();
+		private static readonly Dictionary<int, double> spanCache = new Dictionary<int, double>();
+		private static readonly Dictionary<int, string> keyCache = new Dictionary<int, string>();
 
 		/// <summary>Gap used to decide that a switch is occupied.</summary>
 		public static float Gap
@@ -133,7 +136,7 @@ namespace DvMod.Gorka
 						continue;
 					string? car = FindBlockingCar(junction, gap);
 					if (car != null)
-						next[Junctions.JunctionKey(junction)] = car;
+						next[JunctionKeyCached(junction)] = car;
 				}
 
 				AddCoveringCars(next, live);
@@ -158,6 +161,9 @@ namespace DvMod.Gorka
 		{
 			occupiedBy.Clear();
 			coveredBy.Clear();
+			bogiesCache.Clear();
+			spanCache.Clear();
+			keyCache.Clear();
 			occupancySignature = string.Empty;
 			lastRefresh = -100f;
 		}
@@ -173,6 +179,21 @@ namespace DvMod.Gorka
 			var registry = TrainCarRegistry.Instance;
 			if (registry == null)
 				return;
+
+			// Build the junction snapshot once per refresh: the key lookup used
+			// to run for every car/junction pair and allocated a string each
+			// time, which showed up as micro stutters in game.
+			int junctionCount = live.Length;
+			var junctionKeys = new string?[junctionCount];
+			var junctionPositions = new Vector3[junctionCount];
+			for (int i = 0; i < junctionCount; i++)
+			{
+				var junction = live[i];
+				if (junction == null)
+					continue;
+				junctionKeys[i] = JunctionKeyCached(junction);
+				junctionPositions[i] = junction.position;
+			}
 
 			coveredBy.Clear();
 			foreach (var car in registry.logicCarToTrainCar.Values)
@@ -204,13 +225,13 @@ namespace DvMod.Gorka
 				float reach = Math.Max(Math.Max(carSize.x, carSize.z), car.InterCouplerDistance) * 0.5f + Gap + 2f;
 				float reachSquared = reach * reach;
 
-				foreach (var junction in live)
+				for (int i = 0; i < junctionCount; i++)
 				{
-					if (junction == null)
+					string? key = junctionKeys[i];
+					if (key == null)
 						continue;
-					string key = Junctions.JunctionKey(junction);
-					Vector3 junctionPosition = junction.position;
-					if ((junctionPosition - carPosition).sqrMagnitude > reachSquared)
+					var junction = live[i];
+					if ((junctionPositions[i] - carPosition).sqrMagnitude > reachSquared)
 						continue;
 
 					// Only switches on the car's own track count, so a car on a
@@ -223,11 +244,22 @@ namespace DvMod.Gorka
 					if (!CarCoversJunction(car, junction))
 						continue;
 
-					coveredBy[key] = car.ID;
-					if (!next.ContainsKey(key))
-						next[key] = car.ID;
+					coveredBy[key!] = car.ID;
+					if (!next.ContainsKey(key!))
+						next[key!] = car.ID;
 				}
 			}
+		}
+
+		private static string JunctionKeyCached(Junction junction)
+		{
+			int instanceId = junction.GetInstanceID();
+			if (!keyCache.TryGetValue(instanceId, out var key))
+			{
+				key = Junctions.JunctionKey(junction);
+				keyCache[instanceId] = key;
+			}
+			return key;
 		}
 
 		private static bool IsAdjacentToJunction(Junction junction, string? trackId)
@@ -335,13 +367,18 @@ namespace DvMod.Gorka
 
 			try
 			{
-				var component = track.GetComponent<RailTrackBogiesOnTrack>();
+				int trackId = track.GetInstanceID();
+				if (!bogiesCache.TryGetValue(trackId, out var component))
+				{
+					component = track.GetComponent<RailTrackBogiesOnTrack>();
+					bogiesCache[trackId] = component;
+				}
 				if (component == null || component.bogiesOnTrack == null)
 					return null;
 
-				// Most tracks are empty; only build the point set when a bogie
-				// is actually present, otherwise this scan runs on every track
-				// of every switch several times per second.
+				// Most tracks are empty; only resolve the span when a bogie is
+				// actually present. Both the component and the span are cached,
+				// so the periodic scan over every switch stays cheap.
 				double span = -1.0;
 				foreach (var bogie in component.bogiesOnTrack)
 				{
@@ -349,10 +386,14 @@ namespace DvMod.Gorka
 						continue;
 					if (span < 0.0)
 					{
-						var pointSet = track.GetKinkedPointSet();
-						if (pointSet == null)
+						if (!spanCache.TryGetValue(trackId, out span))
+						{
+							var pointSet = track.GetKinkedPointSet();
+							span = pointSet != null ? pointSet.span : -1.0;
+							spanCache[trackId] = span;
+						}
+						if (span < 0.0)
 							return null;
-						span = pointSet.span;
 					}
 
 					double position = bogie.traveller.Span;

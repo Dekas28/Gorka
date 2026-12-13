@@ -9,8 +9,8 @@
 		<Product>Gorka</Product>
 		<Company>Dekas</Company>
 		<Authors>Dekas</Authors>
-		<Version>0.1.10</Version>
-		<InformationalVersion>0.1.10</InformationalVersion>
+		<Version>0.1.11</Version>
+		<InformationalVersion>0.1.11</InformationalVersion>
 	</PropertyGroup>
 
 	<ItemGroup>
