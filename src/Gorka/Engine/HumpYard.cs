@@ -36,8 +36,8 @@ namespace DvMod.Gorka
 	/// </summary>
 	public sealed class HumpYardEngine
 	{
+		/// <summary>Minimum distance a bogie must keep from the switch when it is thrown.</summary>
 		private const float ClearanceMeters = 2.5f;
-		private const float CutClearanceMeters = 1.0f;
 		private const float TickIntervalSeconds = 0.05f;
 		private const float ClearDebounceSeconds = 0.05f;
 		private const int MaxCuts = 99;
@@ -813,16 +813,19 @@ namespace DvMod.Gorka
 					bool routePassed = exitIndex >= 0
 						&& entry.Cut.LastCar != null
 						&& GetProgress(entry.Cut.LastCar, entry.Cut).Rear >= exitIndex;
-					bool physicallyClear = CutClearedJunction(entry.Cut, state);
+					bool physicallyClear = CutClearedJunction(entry.Cut, entry.Change, state, out string? blockedBy);
 
 					if (routePassed && physicallyClear)
 					{
+						Main.Log($"Hump: switch {state.Key} released by cut {entry.Cut.Number} ({DescribeCutNearJunction(entry.Cut, state)})");
 						state.Queue.RemoveAt(0);
 						state.StuckSince = -1f;
 						continue;
 					}
 
 					state.LastAction = routePassed ? "waiting-clearance" : "waiting-cut";
+					if (routePassed && blockedBy != null)
+						SetStatus($"Стрелка {state.Key}: {blockedBy} (отцеп {entry.Cut.Number}).");
 					if (state.StuckSince < 0f)
 						state.StuckSince = now;
 					if (now - state.StuckSince > 10f)
@@ -893,7 +896,7 @@ namespace DvMod.Gorka
 				state.LastAction = "set";
 				changed = true;
 				SetStatus($"Стрелка {state.Key} → ветка {branchIndex} (отцеп {head.Cut.Number}).");
-				Main.Log($"Hump: junction {state.Key} -> branch {branchIndex} for cut {head.Cut.Number} ({head.Change.BranchTrackId} -> {head.Change.ExitTrackId})");
+				Main.Log($"Hump: junction {state.Key} -> branch {branchIndex} for cut {head.Cut.Number} ({head.Change.BranchTrackId} -> {head.Change.ExitTrackId}); nearest {DescribeCutNearJunction(head.Cut, state)}");
 
 				if (state.Junction.selectedBranch != branchIndex)
 					Main.Warning($"Hump: junction {state.Key} did not accept branch {branchIndex}");
@@ -969,49 +972,12 @@ namespace DvMod.Gorka
 
 		private bool IsJunctionClear(JunctionState state)
 		{
-			foreach (var (track, atStart) in state.Adjacent)
-			{
-				RailTrackBogiesOnTrack? component;
-				try
-				{
-					component = track.GetComponent<RailTrackBogiesOnTrack>();
-				}
-				catch (Exception)
-				{
-					continue;
-				}
-				if (component == null || component.bogiesOnTrack == null)
-					continue;
-
-				var pointSet = track.GetKinkedPointSet();
-				if (pointSet == null)
-					continue;
-				double span = pointSet.span;
-
-				foreach (var bogie in component.bogiesOnTrack)
-				{
-					if (bogie == null || bogie.traveller == null)
-						continue;
-					double position = bogie.traveller.Span;
-					double distance = atStart ? position : span - position;
-					if (distance < ClearanceMeters)
-						return false;
-				}
-			}
-			return true;
-		}
-
-		/// <summary>
-		/// True when no bogie of this cut is still within the junction's
-		/// fouling zone. Unlike <see cref="IsJunctionClear"/> this looks at the
-		/// cut's own cars, so the next cut waiting on the stem does not block it.
-		/// </summary>
-		private bool CutClearedJunction(HumpCut cut, JunctionState state)
-		{
-			if (cut.Cars.Count == 0)
-				return false;
-
-			var cutCars = new HashSet<TrainCar>(cut.Cars);
+			// The approach track is exempt only for the cut that is being pushed:
+			// its front car often stands right at the switch. The released cut's
+			// tail on the approach still blocks, otherwise the switch can be
+			// thrown under a car that has not reached it yet.
+			string? approachTrackId = state.Queue.Count > 0 ? state.Queue[0].Change.EntryTrackId : null;
+			float gap = ThrowGapFor(state);
 			foreach (var (track, atStart) in state.AllAdjacent)
 			{
 				RailTrackBogiesOnTrack? component;
@@ -1030,6 +996,68 @@ namespace DvMod.Gorka
 				if (pointSet == null)
 					continue;
 				double span = pointSet.span;
+				bool isApproach = approachTrackId != null
+					&& string.Equals(RailRouter.TrackId(track), approachTrackId, StringComparison.Ordinal);
+
+				foreach (var bogie in component.bogiesOnTrack)
+				{
+					if (bogie == null || bogie.traveller == null)
+						continue;
+					var car = bogie.Car;
+					if (isApproach && car != null)
+					{
+						if (car.IsLoco || IsPlannedCutCar(car))
+							continue;
+						if (releasedGuids.Contains(car.CarGUID))
+							return false;
+					}
+					double position = bogie.traveller.Span;
+					double distance = atStart ? position : span - position;
+					if (distance < gap)
+						return false;
+				}
+			}
+			return true;
+		}
+
+		/// <summary>
+		/// True when no bogie of this cut is still within the junction's
+		/// fouling zone. Unlike <see cref="IsJunctionClear"/> this looks at the
+		/// cut's own cars, so the next cut waiting on the stem does not block it.
+		/// </summary>
+		/// <param name="change">Route change of the queued cut at this switch.</param>
+		/// <param name="blockedBy">Human readable reason when the cut is not clear.</param>
+		private bool CutClearedJunction(HumpCut cut, HumpRouting.Change change, JunctionState state, out string? blockedBy)
+		{
+			blockedBy = null;
+			if (cut.Cars.Count == 0)
+				return false;
+
+			var cutCars = new HashSet<TrainCar>(cut.Cars);
+			var stem = state.Junction?.inBranch?.track;
+			bool stemIsApproach = stem != null
+				&& string.Equals(RailRouter.TrackId(stem), change.EntryTrackId, StringComparison.Ordinal);
+			float gap = ReleaseGapFor(state);
+			foreach (var (track, atStart) in state.AllAdjacent)
+			{
+				RailTrackBogiesOnTrack? component;
+				try
+				{
+					component = track.GetComponent<RailTrackBogiesOnTrack>();
+				}
+				catch (Exception)
+				{
+					continue;
+				}
+				if (component == null || component.bogiesOnTrack == null)
+					continue;
+
+				var pointSet = track.GetKinkedPointSet();
+				if (pointSet == null)
+					continue;
+				double span = pointSet.span;
+				bool onStem = stem != null && track == stem;
+				string trackId = RailRouter.TrackId(track) ?? "?";
 
 				foreach (var bogie in component.bogiesOnTrack)
 				{
@@ -1039,11 +1067,94 @@ namespace DvMod.Gorka
 						continue;
 					double position = bogie.traveller.Span;
 					double distance = atStart ? position : span - position;
-					if (distance < CutClearanceMeters)
+					if (onStem && stemIsApproach)
+					{
+						// On the approach track the distance grows away from the
+						// switch, so it can never mean "passed". This is the case
+						// on switches like S-0412-HB, where two cars do not fit on
+						// the 24 m branch and the tail stays on the stem.
+						blockedBy = $"вагон {bogie.Car.ID} ещё на подходе ({trackId}, {distance:0.0} м до стрелки)";
 						return false;
+					}
+					if (distance < gap)
+					{
+						blockedBy = $"вагон {bogie.Car.ID} в {distance:0.0} м от стрелки ({trackId})";
+						return false;
+					}
 				}
 			}
 			return true;
+		}
+
+		/// <summary>True when the car belongs to a cut that is still to be pushed.</summary>
+		private bool IsPlannedCutCar(TrainCar car)
+		{
+			foreach (var cut in plan.Cuts)
+			{
+				if (cut.Cars.Contains(car))
+					return true;
+			}
+			return false;
+		}
+
+		/// <summary>Gap the released cut must keep from the switch, per switch settings.</summary>
+		private static float ReleaseGapFor(JunctionState state)
+		{
+			var settings = Main.settings;
+			float baseGap = Math.Max(0.5f, settings.junctionReleaseGap);
+			return settings.HasExtraJunctionGap(state.Key)
+				? Math.Max(0.5f, settings.junctionExtraGap)
+				: baseGap;
+		}
+
+		/// <summary>Gap used before the switch itself is thrown.</summary>
+		private static float ThrowGapFor(JunctionState state)
+		{
+			return Math.Max(ClearanceMeters, ReleaseGapFor(state));
+		}
+
+		/// <summary>Compact description of the cut's closest bogie for the logs.</summary>
+		private string DescribeCutNearJunction(HumpCut cut, JunctionState state)
+		{
+			var cutCars = new HashSet<TrainCar>(cut.Cars);
+			double best = double.MaxValue;
+			string? description = null;
+			foreach (var (track, atStart) in state.AllAdjacent)
+			{
+				RailTrackBogiesOnTrack? component;
+				try
+				{
+					component = track.GetComponent<RailTrackBogiesOnTrack>();
+				}
+				catch (Exception)
+				{
+					continue;
+				}
+				if (component == null || component.bogiesOnTrack == null)
+					continue;
+
+				var pointSet = track.GetKinkedPointSet();
+				if (pointSet == null)
+					continue;
+				double span = pointSet.span;
+				string trackId = RailRouter.TrackId(track) ?? "?";
+
+				foreach (var bogie in component.bogiesOnTrack)
+				{
+					if (bogie == null || bogie.traveller == null || bogie.Car == null)
+						continue;
+					if (!cutCars.Contains(bogie.Car))
+						continue;
+					double position = bogie.traveller.Span;
+					double distance = atStart ? position : span - position;
+					if (distance < best)
+					{
+						best = distance;
+						description = $"вагон {bogie.Car.ID} на {trackId}, {distance:0.0} м от стрелки";
+					}
+				}
+			}
+			return description ?? "вагонов отцепа рядом нет";
 		}
 
 		private int FindBranchIndex(Junction junction, string branchTrackId)
@@ -1720,7 +1831,7 @@ namespace DvMod.Gorka
 					branchIndex = FindBranchIndex(junction, head.Change.BranchTrackId);
 					exitTrack = head.Change.ExitTrackId;
 					exitIndex = head.Change.ExitRouteIndex;
-					physicallyClear = CutClearedJunction(head.Cut, state);
+					physicallyClear = CutClearedJunction(head.Cut, head.Change, state, out _);
 					routePassed = exitIndex >= 0
 						&& head.Cut.LastCar != null
 						&& GetProgress(head.Cut.LastCar, head.Cut).Rear >= exitIndex.Value;

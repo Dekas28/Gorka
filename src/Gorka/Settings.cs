@@ -17,9 +17,14 @@ namespace DvMod.Gorka
         public bool enableLogging = false;
         public float standardCarLength = 13.3f;
         public float kzpRefreshSeconds = 3f;
+        public float junctionReleaseGap = 1.0f;
+        public float junctionExtraGap = 2.5f;
+        public string junctionExtraGapSwitches = "S-0412-HB";
 
         private string? standardCarLengthText;
         private string? kzpRefreshSecondsText;
+        private string? junctionReleaseGapText;
+        private string? junctionExtraGapText;
 
         public readonly string? version = Main.mod?.Info.Version;
 
@@ -95,6 +100,31 @@ namespace DvMod.Gorka
                     kzpRefreshSeconds = parsedRefresh;
             }
 
+            GUILayout.Label("Роспуск: зазор отпускания отцепа, м (по умолчанию 1.0)");
+            if (junctionReleaseGapText == null)
+                junctionReleaseGapText = junctionReleaseGap.ToString("0.0", CultureInfo.InvariantCulture);
+            junctionReleaseGapText = GUILayout.TextField(junctionReleaseGapText, maxLength: 5);
+            if (float.TryParse(junctionReleaseGapText, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedReleaseGap)
+                || float.TryParse(junctionReleaseGapText, NumberStyles.Float, CultureInfo.CurrentCulture, out parsedReleaseGap))
+            {
+                if (parsedReleaseGap >= 0.5f && parsedReleaseGap <= 10f)
+                    junctionReleaseGap = parsedReleaseGap;
+            }
+
+            GUILayout.Label("Роспуск: зазор для стрелок из списка, м (по умолчанию 2.5)");
+            if (junctionExtraGapText == null)
+                junctionExtraGapText = junctionExtraGap.ToString("0.0", CultureInfo.InvariantCulture);
+            junctionExtraGapText = GUILayout.TextField(junctionExtraGapText, maxLength: 5);
+            if (float.TryParse(junctionExtraGapText, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedExtraGap)
+                || float.TryParse(junctionExtraGapText, NumberStyles.Float, CultureInfo.CurrentCulture, out parsedExtraGap))
+            {
+                if (parsedExtraGap >= 0.5f && parsedExtraGap <= 10f)
+                    junctionExtraGap = parsedExtraGap;
+            }
+
+            GUILayout.Label("Роспуск: стрелки с увеличенным зазором (через запятую)");
+            junctionExtraGapSwitches = GUILayout.TextField(junctionExtraGapSwitches ?? "");
+
             featureFlags.Draw();
 
             GUILayout.EndVertical();
@@ -103,6 +133,33 @@ namespace DvMod.Gorka
         override public void Save(UnityModManager.ModEntry entry)
         {
             Save<Settings>(this, entry);
+        }
+
+        /// <summary>
+        /// True when the junction key (<c>S-0412-HB#1010838</c>) or its short id
+        /// (<c>S-0412-HB</c>) is listed in <see cref="junctionExtraGapSwitches"/>.
+        /// </summary>
+        public bool HasExtraJunctionGap(string? junctionKey)
+        {
+            if (string.IsNullOrEmpty(junctionKey) || string.IsNullOrEmpty(junctionExtraGapSwitches))
+                return false;
+
+            string shortId = junctionKey!;
+            int hash = shortId.IndexOf('#');
+            if (hash > 0)
+                shortId = shortId.Substring(0, hash);
+
+            foreach (var raw in junctionExtraGapSwitches.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string item = raw.Trim();
+                if (item.Length == 0)
+                    continue;
+                if (string.Equals(item, junctionKey, StringComparison.OrdinalIgnoreCase))
+                    return true;
+                if (string.Equals(item, shortId, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
         }
     }
 

@@ -2,7 +2,7 @@
   "Id": "Gorka",
   "DisplayName": "Gorka",
   "Author": "Dekas",
-  "Version": "0.1.8",
+  "Version": "0.1.9",
   "AssemblyName": "Gorka.dll",
   "EntryMethod": "DvMod.Gorka.Main.Load",
   "HomePage": "https://github.com/Dekas28/Gorka",
