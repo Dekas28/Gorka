@@ -736,20 +736,34 @@ namespace DvMod.Gorka
 
 		private List<TrainCar> BuildGroup(TrainCar head)
 		{
+			// Follow the actual couplers, not the whole trainset. This is what
+			// makes route mode work without knowing the cut size in advance:
+			// as soon as the player uncouples a group, the group ends at the
+			// open coupler and the next group becomes the following cut.
 			var group = new List<TrainCar>();
-			var trainset = head.trainset;
-			if (trainset != null && trainset.cars != null)
+			var visited = new HashSet<TrainCar>();
+			var queue = new Queue<TrainCar>();
+			queue.Enqueue(head);
+			visited.Add(head);
+
+			while (queue.Count > 0)
 			{
-				foreach (var car in trainset.cars)
+				var car = queue.Dequeue();
+				if (!IsCutCar(car))
+					continue;
+
+				group.Add(car);
+				foreach (var coupler in new[] { car.frontCoupler, car.rearCoupler })
 				{
-					if (IsCutCar(car))
-						group.Add(car);
+					var coupled = coupler?.GetCoupled()?.train;
+					if (coupled == null || !IsCutCar(coupled) || !visited.Add(coupled))
+						continue;
+					queue.Enqueue(coupled);
 				}
 			}
+
 			if (group.Count == 0)
 				group.Add(head);
-			if (!group.Contains(head))
-				group.Insert(0, head);
 			return group;
 		}
 
