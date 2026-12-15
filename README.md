@@ -1,20 +1,25 @@
 # Gorka
 
-> **English (short):** Gorka is a browser-based dispatcher map for Derail Valley.
-> The mod runs an HTTP server inside the game and shows cars, switches, routes,
-> jobs, destination marks, train info and hump-yard automation (cut routing,
-> KZP track occupancy, train preparation, multiplayer dispatchers). Fork of
-> Remote Dispatch 2.10 by **Dekas**. Download the latest `Gorka.zip` from
+> **English (short):** Gorka is a browser-based dispatcher map for Derail Valley
+> focused on **hump-yard (sorting hump) automation**: cut routing, KZP track
+> occupancy, train preparation, hump log and multiplayer dispatchers — built on
+> top of the Remote Dispatch 2.10 map, jobs and routes. Fork by **Dekas**.
+> Download the latest `Gorka.zip` from
 > [Releases](https://github.com/Dekas28/Gorka/releases); UI is English by default
 > (Russian can be enabled in UMM settings). Do not enable Gorka and Remote
 > Dispatch at the same time.
 
-**Gorka** — диспетчерская карта для Derail Valley, работающая в браузере.
-Мод поднимает HTTP-сервер внутри игры и показывает на карте вагоны, стрелки,
-маршруты, заказы, разметку назначения и информацию о поездах.
+**Gorka** — диспетчерская карта для Derail Valley с упором на **расформирование
+состава на сортировочной горке**. Мод поднимает HTTP-сервер внутри игры и
+показывает на карте вагоны, стрелки, маршруты, заказы, разметку назначения и
+информацию о поездах; главное, что добавляет Gorka к исходному моду, —
+автоматизация горки: маршруты отцепов, КЗП, подготовка состава и журнал
+роспуска.
 
 Это форк [Remote Dispatch](https://www.nexusmods.com/derailvalley/mods/328)
-2.10. Текущая версия — **0.1.12**, автор форка — **Dekas**.
+2.10, в котором уже есть карта, маршруты, заказы и остальные функции;
+Gorka развивает именно работу на горке. Текущая версия — **0.1.12**, автор
+форка — **Dekas**.
 > **Не включайте Gorka и Remote Dispatch одновременно.** У модов совпадают
 > Harmony-патчи, из-за чего возможны двойные переключения стрелок и другие
 > конфликты.
