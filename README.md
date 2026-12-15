@@ -1,5 +1,14 @@
 # Gorka
 
+> **English (short):** Gorka is a browser-based dispatcher map for Derail Valley.
+> The mod runs an HTTP server inside the game and shows cars, switches, routes,
+> jobs, destination marks, train info and hump-yard automation (cut routing,
+> KZP track occupancy, train preparation, multiplayer dispatchers). Fork of
+> Remote Dispatch 2.10 by **Dekas**. Download the latest `Gorka.zip` from
+> [Releases](https://github.com/Dekas28/Gorka/releases); UI is English by default
+> (Russian can be enabled in UMM settings). Do not enable Gorka and Remote
+> Dispatch at the same time.
+
 **Gorka** — диспетчерская карта для Derail Valley, работающая в браузере.
 Мод поднимает HTTP-сервер внутри игры и показывает на карте вагоны, стрелки,
 маршруты, заказы, разметку назначения и информацию о поездах.
