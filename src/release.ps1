@@ -36,21 +36,22 @@ Write-Host "dotnet: $dotnet"
 $infoPath = Join-Path $srcDir 'info.json'
 $info = Get-Content $infoPath -Raw | ConvertFrom-Json
 $info.Version = $Version
-($info | ConvertTo-Json -Depth 10) + "`n" | Set-Content $infoPath -Encoding UTF8 -NoNewline
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[IO.File]::WriteAllText($infoPath, ($info | ConvertTo-Json -Depth 10) + "`n", $utf8NoBom)
 
 # Update Gorka.csproj
 $csprojPath = Join-Path $srcDir 'Gorka\Gorka.csproj'
 $csproj = Get-Content $csprojPath -Raw
 $csproj = [regex]::Replace($csproj, '<Version>[^<]+</Version>', "<Version>$Version</Version>")
 $csproj = [regex]::Replace($csproj, '<InformationalVersion>[^<]+</InformationalVersion>', "<InformationalVersion>$Version</InformationalVersion>")
-Set-Content $csprojPath $csproj -Encoding UTF8 -NoNewline
+[IO.File]::WriteAllText($csprojPath, $csproj, $utf8NoBom)
 
 # Update releases.json
 $releasesPath = Join-Path $root 'releases.json'
 $releases = Get-Content $releasesPath -Raw | ConvertFrom-Json
 $releases.Releases[0].Version = $Version
 $releases.Releases[0].DownloadUrl = "https://github.com/Dekas28/Gorka/releases/download/v$Version/Gorka.zip"
-($releases | ConvertTo-Json -Depth 10) + "`n" | Set-Content $releasesPath -Encoding UTF8 -NoNewline
+[IO.File]::WriteAllText($releasesPath, ($releases | ConvertTo-Json -Depth 10) + "`n", $utf8NoBom)
 
 # Check CHANGELOG has a section for this version
 $changelogPath = Join-Path $srcDir 'CHANGELOG.md'
