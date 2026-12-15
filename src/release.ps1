@@ -34,28 +34,28 @@ Write-Host "dotnet: $dotnet"
 
 # Update info.json
 $infoPath = Join-Path $srcDir 'info.json'
-$info = Get-Content $infoPath -Raw | ConvertFrom-Json
+$info = Get-Content $infoPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $info.Version = $Version
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [IO.File]::WriteAllText($infoPath, ($info | ConvertTo-Json -Depth 10) + "`n", $utf8NoBom)
 
 # Update Gorka.csproj
 $csprojPath = Join-Path $srcDir 'Gorka\Gorka.csproj'
-$csproj = Get-Content $csprojPath -Raw
+$csproj = Get-Content $csprojPath -Raw -Encoding UTF8
 $csproj = [regex]::Replace($csproj, '<Version>[^<]+</Version>', "<Version>$Version</Version>")
 $csproj = [regex]::Replace($csproj, '<InformationalVersion>[^<]+</InformationalVersion>', "<InformationalVersion>$Version</InformationalVersion>")
 [IO.File]::WriteAllText($csprojPath, $csproj, $utf8NoBom)
 
 # Update releases.json
 $releasesPath = Join-Path $root 'releases.json'
-$releases = Get-Content $releasesPath -Raw | ConvertFrom-Json
+$releases = Get-Content $releasesPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $releases.Releases[0].Version = $Version
 $releases.Releases[0].DownloadUrl = "https://github.com/Dekas28/Gorka/releases/download/v$Version/Gorka.zip"
 [IO.File]::WriteAllText($releasesPath, ($releases | ConvertTo-Json -Depth 10) + "`n", $utf8NoBom)
 
 # Check CHANGELOG has a section for this version
 $changelogPath = Join-Path $srcDir 'CHANGELOG.md'
-$changelog = Get-Content $changelogPath -Raw
+$changelog = Get-Content $changelogPath -Raw -Encoding UTF8
 if ($changelog -notmatch [regex]::Escape("## [$Version]")) {
     Write-Warning "CHANGELOG.md has no '## [$Version]' section; add release notes before publishing."
 }
