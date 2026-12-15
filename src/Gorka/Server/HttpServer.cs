@@ -87,7 +87,7 @@ namespace DvMod.Gorka
 			if (request.Url.Segments.Length < 2)
 			{
 				context.Response.ContentType = ContentTypes.Html;
-				RenderResource(context, "frontend.index.html");
+				RenderIndexHtml(context);
 				return;
 			}
 
@@ -129,7 +129,8 @@ namespace DvMod.Gorka
 			case "settings":
 				Render200(context, new JObject(
 					new JProperty("standardCarLength", Main.settings.standardCarLength),
-					new JProperty("kzpRefreshSeconds", Main.settings.kzpRefreshSeconds)));
+					new JProperty("kzpRefreshSeconds", Main.settings.kzpRefreshSeconds),
+					new JProperty("language", Loc.Russian ? "ru" : "en")));
 				break;
 			case "res":
 #if DEBUG
@@ -481,7 +482,7 @@ namespace DvMod.Gorka
 
 				JunctionSafety.Refresh(force: true);
 				if (JunctionSafety.IsOccupied(Junctions.JunctionKey(junction), out var carId))
-					return ((int?)null, $"Стрелка {junction.junctionData.junctionIdLong} занята вагоном {carId}. Перевод запрещён.");
+					return ((int?)null, Loc.T($"Стрелка {junction.junctionData.junctionIdLong} занята вагоном {carId}. Перевод запрещён.", $"Switch {junction.junctionData.junctionIdLong} is occupied by car {carId}. Switching is not allowed."));
 
 				Main.DebugLog($"Toggling junction {key}.");
 				junction.Switch(Junction.SwitchMode.REGULAR);
@@ -574,7 +575,7 @@ namespace DvMod.Gorka
 						{
 							Main.Log($"Route {fromId} -> {toId}: refused, {blocked.Count} occupied switch(es)");
 							return (Status: 409, Json: (JObject?)new JObject(
-								new JProperty("error", "Маршрут не применён: занятые стрелки."),
+								new JProperty("error", Loc.T("Маршрут не применён: занятые стрелки.", "Route not applied: switches are occupied.")),
 								new JProperty("junctions", blocked)));
 						}
 
@@ -692,7 +693,7 @@ namespace DvMod.Gorka
 				if (!prepared.Ok)
 				{
 					context.Response.StatusCode = 400;
-					Render200(context, new JObject(new JProperty("error", prepared.Error ?? "Не удалось подготовить состав.")));
+					Render200(context, new JObject(new JProperty("error", prepared.Error ?? Loc.T("Не удалось подготовить состав.", "Failed to prepare the train."))));
 					return;
 				}
 
@@ -705,7 +706,7 @@ namespace DvMod.Gorka
 				&& !string.Equals(hump.Owner, username, StringComparison.Ordinal))
 			{
 				context.Response.StatusCode = 409;
-				Render200(context, new JObject(new JProperty("error", $"Роспуск запущен пользователем {hump.Owner}. Управлять им может только он.")));
+				Render200(context, new JObject(new JProperty("error", Loc.T($"Роспуск запущен пользователем {hump.Owner}. Управлять им может только он.", $"Hump was started by {hump.Owner}. Only they can control it."))));
 				return;
 			}
 
@@ -738,7 +739,7 @@ namespace DvMod.Gorka
 			if (!result.Ok)
 			{
 				context.Response.StatusCode = 400;
-				Render200(context, new JObject(new JProperty("error", result.Error ?? "Не удалось выполнить запрос.")));
+				Render200(context, new JObject(new JProperty("error", result.Error ?? Loc.T("Не удалось выполнить запрос.", "Failed to process the request."))));
 				return;
 			}
 
@@ -1150,6 +1151,38 @@ namespace DvMod.Gorka
 			var extension = Path.GetExtension(resourceName);
 			context.Response.ContentType = ContentTypes.ForExtension(extension);
 			RenderResource(context, $"frontend.{resourceName}");
+		}
+
+		/// <summary>
+		/// Serves index.html with the current interface language injected, so the
+		/// frontend templates are built in the right language on first render.
+		/// </summary>
+		private static void RenderIndexHtml(HttpListenerContext context)
+		{
+			var assembly = typeof(HttpServer).Assembly;
+			using var stream = assembly.GetManifestResourceStream(typeof(HttpServer), "frontend.index.html");
+			if (stream == null)
+			{
+				RenderEmpty(context, 404);
+				return;
+			}
+
+			using var reader = new StreamReader(stream, Encoding.UTF8);
+			string html = reader.ReadToEnd();
+			string lang = Loc.Russian ? "ru" : "en";
+			string script = $"<script>window.GORKA_LANG = \"{lang}\";</script>";
+			int headEnd = html.IndexOf("</head>", StringComparison.OrdinalIgnoreCase);
+			if (headEnd >= 0)
+				html = html.Insert(headEnd, script);
+			else
+				html = script + html;
+
+			context.Response.Headers.Add("Cache-Control", "no-store, no-cache, must-revalidate");
+			context.Response.Headers.Add("Pragma", "no-cache");
+			var bytes = Encoding.UTF8.GetBytes(html);
+			context.Response.ContentLength64 = bytes.Length;
+			context.Response.OutputStream.Write(bytes, 0, bytes.Length);
+			context.Response.Close();
 		}
 
 		private static void RenderResource(HttpListenerContext context, string resourceName)

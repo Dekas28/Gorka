@@ -150,12 +150,14 @@ namespace DvMod.Gorka
 		/// Live list of junctions. TrackPlacer (and similar mods) can add
 		/// junctions at runtime, while the game's OrderedJunctions array is
 		/// cached and never refreshed; so we enumerate the scene ourselves.
-		/// Cached for a second to keep the polling updates cheap.
+		/// The list changes only when the world is (re)loaded or a mod adds
+		/// tracks, so it is cached for half a minute to keep the main thread
+		/// free; the cache is dropped on world load/unload.
 		/// </summary>
 		public static Junction[] GetLiveJunctions()
 		{
 			float now = Time.realtimeSinceStartup;
-			if (liveJunctions != null && now - liveJunctionsFetchedAt < 10f)
+			if (liveJunctions != null && now - liveJunctionsFetchedAt < 30f)
 				return liveJunctions;
 
 			var registry = RailTrackRegistry.Instance;
@@ -165,6 +167,13 @@ namespace DvMod.Gorka
 				: UnityEngine.Object.FindObjectsOfType<Junction>();
 			liveJunctionsFetchedAt = now;
 			return liveJunctions;
+		}
+
+		/// <summary>Drops the cached junction list, e.g. when the world is reloaded.</summary>
+		public static void ResetLiveJunctions()
+		{
+			liveJunctions = null;
+			liveJunctionsFetchedAt = -100f;
 		}
 
 		/// <summary>
@@ -247,11 +256,9 @@ namespace DvMod.Gorka
 					new JProperty("straight", point.Straight),
 					new JProperty("id", point.Id)
 				);
-				if (JunctionSafety.IsOccupied(point.Key, out var carId))
-				{
-					item.Add(new JProperty("occupied", true));
-					item.Add(new JProperty("occupiedBy", carId));
-				}
+				bool occupied = JunctionSafety.IsOccupied(point.Key, out var carId);
+				item.Add(new JProperty("occupied", occupied));
+				item.Add(new JProperty("occupiedBy", carId));
 				array.Add(item);
 			}
 			return JsonConvert.SerializeObject(array);
@@ -333,23 +340,109 @@ namespace DvMod.Gorka
 			return direction.normalized;
 		}
 
+		private static int junctionRevision;
+		private static int junctionHistoryTrimmed;
+		private const int MaxJunctionHistory = 4096;
+		private static readonly List<(int Revision, string Key)> junctionHistory = new List<(int, string)>();
+		private static readonly HashSet<string> pendingJunctionKeys = new HashSet<string>(StringComparer.Ordinal);
+
+		/// <summary>Queues a junction for the next incremental state update.</summary>
+		public static void MarkJunctionChanged(string key)
+		{
+			if (!string.IsNullOrEmpty(key))
+				pendingJunctionKeys.Add(key);
+		}
+
+		/// <summary>Publishes queued junction changes as a new revision.</summary>
+		public static void FlushPendingJunctionChanges()
+		{
+			if (pendingJunctionKeys.Count == 0)
+				return;
+
+			junctionRevision++;
+			foreach (var key in pendingJunctionKeys)
+				junctionHistory.Add((junctionRevision, key));
+			pendingJunctionKeys.Clear();
+
+			if (junctionHistory.Count > MaxJunctionHistory * 2)
+			{
+				int remove = junctionHistory.Count - MaxJunctionHistory;
+				junctionHistoryTrimmed = junctionHistory[remove - 1].Revision;
+				junctionHistory.RemoveRange(0, remove);
+			}
+		}
+
+		private static JObject BuildJunctionState(Junction junction, string key)
+		{
+			bool occupied = JunctionSafety.IsOccupied(key, out var carId);
+			return new JObject(
+				new JProperty("branch", (int)junction.selectedBranch),
+				new JProperty("occupied", occupied),
+				new JProperty("occupiedBy", carId));
+		}
+
 		public static JObject GetJunctionStateJson()
 		{
 			if (!WorldStreamingInit.Instance || !WorldStreamingInit.IsLoaded)
 				throw new Exception("World not yet loaded");
 
 			JunctionSafety.Refresh();
+			FlushPendingJunctionChanges();
 			var result = new JObject();
 			foreach (var junction in GetLiveJunctions())
 			{
 				if (junction == null)
 					continue;
 				string key = JunctionKey(junction);
-				bool occupied = JunctionSafety.IsOccupied(key, out var carId);
-				result[key] = new JObject(
-					new JProperty("branch", (int)junction.selectedBranch),
-					new JProperty("occupied", occupied),
-					new JProperty("occupiedBy", carId));
+				result[key] = BuildJunctionState(junction, key);
+			}
+			return result;
+		}
+
+		/// <summary>
+		/// Junction states changed after <paramref name="sinceRevision"/>. Only the
+		/// changed switches are sent, which keeps the update payload tiny; a new
+		/// session or a too-old revision gets the full state.
+		/// </summary>
+		public static JObject GetJunctionStateDelta(int sinceRevision, out int newRevision)
+		{
+			if (!WorldStreamingInit.Instance || !WorldStreamingInit.IsLoaded)
+				throw new Exception("World not yet loaded");
+
+			JunctionSafety.Refresh();
+			FlushPendingJunctionChanges();
+			newRevision = junctionRevision;
+
+			bool full = sinceRevision <= 0 || sinceRevision < junctionHistoryTrimmed;
+			var result = new JObject();
+			if (!full)
+			{
+				var keys = new HashSet<string>(StringComparer.Ordinal);
+				foreach (var entry in junctionHistory)
+				{
+					if (entry.Revision > sinceRevision)
+						keys.Add(entry.Key);
+				}
+				if (keys.Count == 0)
+					return result;
+
+				foreach (var junction in GetLiveJunctions())
+				{
+					if (junction == null)
+						continue;
+					string key = JunctionKey(junction);
+					if (keys.Contains(key))
+						result[key] = BuildJunctionState(junction, key);
+				}
+				return result;
+			}
+
+			foreach (var junction in GetLiveJunctions())
+			{
+				if (junction == null)
+					continue;
+				string key = JunctionKey(junction);
+				result[key] = BuildJunctionState(junction, key);
 			}
 			return result;
 		}

@@ -864,6 +864,11 @@ tr.humpCutSelectable:hover td {
 .humpStatusLine {
 	opacity: 0.9;
 }
+
+.humpStatusOwner {
+	color: #9ca3af;
+	font-style: italic;
+}
 .humpStatusInfo {
 	color: #3ddc97;
 }
@@ -1179,6 +1184,14 @@ tr.humpCutSelectable:hover td {
 	color: #b8bcc2;
 	font-size: 10px;
 }
+
+.kzpCapacityLeft {
+	width: 26px;
+	text-align: right;
+	color: #3ddc97;
+	font-weight: 700;
+	font-size: 11px;
+}
 .kzpMove {
 	display: flex;
 	flex: 0 0 auto;
@@ -1209,6 +1222,7 @@ tr.humpCutSelectable:hover td {
 .kzpLegendFree { color: #d64bd6; }
 .kzpLegendCars { color: #ffd24a; }
 .kzpLegendTotal { color: #b8bcc2; }
+.kzpLegendCapacityLeft { color: #3ddc97; }
 
 /* Hump run log: waiting = blue, rolling = green, entered = grey */
 #humpRunLog,
@@ -1237,4 +1251,9 @@ tr.humpCutSelectable:hover td {
 }
 .humpRunLog-entered {
 	color: #8a8f98;
+}
+
+.humpRunLog-wrong {
+	color: #ff5d5d;
+	font-weight: 600;
 }

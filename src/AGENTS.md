@@ -23,7 +23,7 @@ cars, junctions, routes, jobs, destination marks and train info.
   - `Data/` — game data snapshots (`CarData`, `RailTracks`, `StationData`,
     `TrainInfo`, `DestinationFiles`, `JobData`, `PlayerData`)
   - `Engine/` — `RailRouter`, `Updater`, `CarUpdater`, `LocoControl`,
-    `JunctionPatches`
+    `JunctionPatches`, `JunctionSafety`, `HumpYard`, `HumpRouting`
   - `Server/` — `HttpServer`, `Session`, `AsyncSet`
   - `Shims/` — reflection bridge to DVSignals
   - `frontend/` — `index.html`, `main.js`, `style.css`, icons (embedded in DLL)
@@ -31,13 +31,15 @@ cars, junctions, routes, jobs, destination marks and train info.
   when the DVSignals mod is installed
 - `src/build/`, `src/dist/` — build output (gitignored)
 - `src/package.ps1`, `src/Directory.Build.Targets` — packaging and deploy
+- `src/smoke-test.ps1` — HTTP smoke test against a running game
+- `src/release.ps1` — release helper (bump versions + build; `-Publish` to upload)
 - `src/ROUTE-FEATURE.md` — feature history (Russian)
 - `src/HANDOFF.md` — full handoff/code map (Russian)
 
 ## Build / test / deploy
 
 ```powershell
-cd D:\Documents\Gorka\src
+cd Q:\My AI Project\DV-Gorka\src
 
 # Release build (also creates dist/Gorka.zip)
 dotnet build Gorka\Gorka.csproj -c Release
@@ -75,6 +77,12 @@ Logs: `%LOCALAPPDATA%Low\Altfuture\Derail Valley\Player.log`.
   patches target the same methods.
 - Junction branch tracks (`junction.branches`) are not valid route endpoints.
 - Route search must reject paths that cross the same junction twice.
+- A switch occupied by cars must never be thrown (manual, route or hump) —
+  `JunctionSafety`; the hump exempts only the pushed cut and the loco on the
+  approach track.
+- Only the dispatcher who started a hump may control/stop it; another hump
+  (main/extra) is refused if it shares the start track or route switches.
+- Releases are never published without the user's explicit permission.
 - Handbrake, Route and Train Info modes are mutually exclusive.
 - `frontend/main.js` is ~108 KB; prefer targeted edits and verify syntax after.
 

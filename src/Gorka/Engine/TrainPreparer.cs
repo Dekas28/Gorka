@@ -16,20 +16,20 @@ namespace DvMod.Gorka
 		public static (bool Ok, string? Error, JObject? Result) Prepare(string? guid)
 		{
 			if (string.IsNullOrEmpty(guid))
-				return (false, "Не выбран вагон.", null);
+				return (false, Loc.T("Не выбран вагон.", "No car selected."), null);
 
 			var registry = TrainCarRegistry.Instance;
 			if (registry == null)
-				return (false, "Список вагонов ещё не загружен.", null);
+				return (false, Loc.T("Список вагонов ещё не загружен.", "The car list is not loaded yet."), null);
 
 			var car = registry.logicCarToTrainCar.Values
 				.FirstOrDefault(item => item != null && string.Equals(item.CarGUID, guid, StringComparison.Ordinal));
 			if (car == null)
-				return (false, "Вагон не найден.", null);
+				return (false, Loc.T("Вагон не найден.", "Car not found."), null);
 
 			var trainset = car.trainset;
 			if (trainset == null || trainset.cars == null)
-				return (false, "Состав не найден.", null);
+				return (false, Loc.T("Состав не найден.", "Trainset not found."), null);
 
 			int cars = 0;
 			int hoses = 0;

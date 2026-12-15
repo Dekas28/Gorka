@@ -106,7 +106,7 @@ namespace DvMod.Gorka
 				new JProperty("carId", selected.ID),
 				new JProperty("rows", rowArray),
 				new JProperty("totals", new JObject(
-					new JProperty("station", "Итог"),
+					new JProperty("station", Loc.Russian ? "Итог" : "Total"),
 					new JProperty("count", totalCount),
 					new JProperty("mass", Math.Round(totalMass, 1)),
 					new JProperty("length", Math.Round(totalLength, 1)),

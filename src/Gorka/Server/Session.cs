@@ -23,6 +23,7 @@ namespace DvMod.Gorka
             public readonly string username;
             public readonly AsyncSet<string> pendingTags = new AsyncSet<string>();
             public readonly Stopwatch timeSinceLastFetch = new Stopwatch();
+            public int junctionRevision;
 
             public Session(string username)
             {
@@ -170,6 +171,21 @@ namespace DvMod.Gorka
             };
         }
 
+        private static int GetJunctionRevision(string sessionId)
+        {
+            lock (allSesssionsLock)
+                return allSessions.TryGetValue(sessionId, out var session) ? session.junctionRevision : 0;
+        }
+
+        private static void SetJunctionRevision(string sessionId, int revision)
+        {
+            lock (allSesssionsLock)
+            {
+                if (allSessions.TryGetValue(sessionId, out var session))
+                    session.junctionRevision = revision;
+            }
+        }
+
         public static async Task<string> GetUpdates(string username, string sessionId)
         {
             BeginRequest(username);
@@ -180,7 +196,18 @@ namespace DvMod.Gorka
                 // All data getters below touch Unity objects, so they must run on the main thread.
                 return await Updater.RunOnMainThread(() =>
                 {
-                    var updates = tags.ToDictionary(tag => GetFrontendTagName(tag), tag => GetUpdateForTag(tag));
+                    int sinceRevision = GetJunctionRevision(sessionId);
+                    int nextRevision = sinceRevision;
+                    var updates = new Dictionary<string, JToken?>();
+                    foreach (var tag in tags)
+                    {
+                        string frontendTag = GetFrontendTagName(tag);
+                        if (frontendTag == "junctions")
+                            updates[frontendTag] = Junctions.GetJunctionStateDelta(sinceRevision, out nextRevision);
+                        else
+                            updates[frontendTag] = GetUpdateForTag(tag);
+                    }
+
                     // The hump state needs the requesting dispatcher to work out
                     // whether this client owns the run.
                     foreach (var humpKey in new[] { "hump", "humpExtra" })
@@ -188,6 +215,8 @@ namespace DvMod.Gorka
                         if (updates.TryGetValue(humpKey, out var value) && value is JObject state)
                             state["user"] = username;
                     }
+
+                    SetJunctionRevision(sessionId, nextRevision);
                     return JsonConvert.SerializeObject(updates);
                 }).ConfigureAwait(false);
             }

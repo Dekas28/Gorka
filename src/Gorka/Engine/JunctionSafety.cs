@@ -143,10 +143,27 @@ namespace DvMod.Gorka
 
 				if (!SameOccupancy(next))
 				{
+					var changedKeys = new HashSet<string>(StringComparer.Ordinal);
+					foreach (var key in occupiedBy.Keys)
+					{
+						if (!next.ContainsKey(key))
+							changedKeys.Add(key);
+					}
+					foreach (var pair in next)
+					{
+						if (!occupiedBy.TryGetValue(pair.Key, out var previous)
+							|| !string.Equals(previous, pair.Value, StringComparison.Ordinal))
+							changedKeys.Add(pair.Key);
+					}
+
 					occupiedBy.Clear();
 					foreach (var pair in next)
 						occupiedBy[pair.Key] = pair.Value;
 					occupancySignature = BuildSignature(next);
+
+					foreach (var key in changedKeys)
+						Junctions.MarkJunctionChanged(key);
+					Junctions.FlushPendingJunctionChanges();
 					Sessions.AddTag("junctions");
 				}
 			}
@@ -293,11 +310,11 @@ namespace DvMod.Gorka
 		}
 
 		/// <summary>True when the switch point lies under the car body (plus a gap).</summary>
-		public static bool CarCoversJunction(TrainCar car, Junction? junction)
+		public static bool CarCoversJunction(TrainCar car, Junction? junction, float? gapOverride = null)
 		{
 			if (car == null || junction == null)
 				return false;
-			float gap = Gap;
+			float gap = gapOverride ?? Gap;
 			try
 			{
 				Vector3 local = car.transform.InverseTransformPoint(junction.position) - car.Bounds.center;

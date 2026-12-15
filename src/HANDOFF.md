@@ -8,14 +8,14 @@
 ## 1. Что это
 
 **Gorka** — форк мода Remote Dispatch для Derail Valley (игра Build 99).
-Версия 0.1.8, автор форка — Dekas. Форк от Remote Dispatch 2.10 (коммит `d47e903`).
+Версия 0.1.12, автор форка — Dekas. Форк от Remote Dispatch 2.10 (коммит `d47e903`).
 
 Мод поднимает HTTP-сервер внутри игры и отдаёт веб-карту диспетчера:
 вагоны, стрелки, маршруты, заказы, разметку назначения, информацию о поезде.
 
 Отличия от исходного Remote Dispatch:
 
-| Параметр | Remote Dispatch 2.10 | Gorka 0.1.8 |
+| Параметр | Remote Dispatch 2.10 | Gorka 0.1.12 |
 |---|---|---|
 | `info.json` → `Id` | `RemoteDispatch` | `Gorka` |
 | `DisplayName` | `Remote Dispatch` | `Gorka` |
@@ -37,16 +37,23 @@
 ### Сборка
 
 ```powershell
-cd D:\Documents\Gorka\src
+cd Q:\My AI Project\DV-Gorka\src
 dotnet build Gorka\Gorka.csproj -c Release
 ```
 
 Результат:
-- `src\build\Gorka.dll` — сам мод;
+- `src\Gorka\bin\Release\netstandard2.0\Gorka.dll` — сам мод;
 - `src\dist\Gorka.zip` — готовый пакет (создаётся целью `PackageMod`).
 
 `dotnet build Gorka\Gorka.csproj -c Debug` дополнительно **сам копирует** мод в
 `$(DvInstallDir)\Mods\Gorka` (через `package.ps1`).
+
+Служебные скрипты:
+- `src\smoke-test.ps1` — проверка запущенного HTTP-сервера (карта, API, отказ
+  перевода занятой стрелки, полный первый `/updates`);
+- `src\release.ps1 -Version x.y.z` — бамп версий, `CHANGELOG`-проверка и сборка
+  zip; с `-Publish` — коммит, тег, push и GitHub Release. **Без разрешения
+  пользователя релизы не публиковать.**
 
 Важно:
 - `src\Directory.Build.props` **в `.gitignore`** и содержит `DvInstallDir`
@@ -63,7 +70,7 @@ dotnet build Gorka\Gorka.csproj -c Release
 
 ```powershell
 $mod = "Q:\Steam\steamapps\common\Derail Valley\Mods\Gorka"
-Copy-Item "D:\Documents\Gorka\src\build\Gorka.dll" "$mod\Gorka.dll" -Force
+Copy-Item "Q:\My AI Project\DV-Gorka\src\Gorka\bin\Debug\netstandard2.0\Gorka.dll" "$mod\Gorka.dll" -Force
 Get-ChildItem $mod -Filter "*.cache" | Remove-Item -Force
 ```
 
@@ -104,7 +111,7 @@ try { $c.Connect('127.0.0.1', 7255); $c.Close(); 'OPEN' } catch { 'CLOSED' }
 ## 3. Структура репозитория
 
 ```
-D:\Documents\Gorka\
+Q:\My AI Project\DV-Gorka\
 ├─ opencode.json            # instructions для OpenCode
 ├─ src\                     # решение
 │  ├─ Gorka\                # основной мод (Gorka.dll)
@@ -186,7 +193,14 @@ D:\Documents\Gorka\
 | POST | `/car/{guid}/control` | управление локомотивом |
 | POST | `/car/{guid}/handbrake` | ручной тормоз |
 | GET | `/junction` | все стрелки |
-| POST | `/junction/toggle?jid=` | переключить стрелку |
+| POST | `/junction/toggle?jid=` | переключить стрелку (409, если занята вагоном) |
+| GET | `/hump`, `/hump/extra` | состояние горки: `active`, `owner`, `user`, `currentRoute`, `junctions[]`, `log[]` |
+| POST | `/hump/start`, `/hump/extra/start` | запуск (владелец = логин; отказ при пересечении с другим роспуском) |
+| POST | `/hump/stop`, `/hump/extra/stop` | остановка (только владелец) |
+| POST | `/hump/select`, `/hump/extra/select` | выбрать текущий отцеп (только владелец) |
+| POST | `/hump/skip?junction=`, `/hump/extra/skip` | принудительно передать стрелку следующему отцепу (только владелец) |
+| POST | `/hump/prepare?guid=` | подготовить состав (доступно всегда) |
+| GET | `/hump/occupancy` | диагностика занятости: `gap`, `occupied`, `covered`, `cars` |
 | GET | `/job` | заказы |
 | POST | `/job/accept?job=` | принять заказ |
 | POST | `/job/complete?job=` | сдать заказ |
@@ -207,6 +221,49 @@ D:\Documents\Gorka\
 
 `/route` возвращает `{ from, to, path, length, junctions }`, где
 `junctions[].changed` — какие стрелки были переведены. `dry=1` только считает.
+Маршрут не применяется, если какая-то из требуемых стрелок занята (409).
+
+## 5.1 Что добавлено в 0.1.9–0.1.12
+
+- **`Engine/JunctionSafety.cs`** — занятость стрелок. Считается каждые 0.4 с
+  на главном потоке: тележка ближе зазора (`junctionSafeGap`, по умолчанию
+  1.0 м) или корпус вагона накрывает точку стрелки (`car.Bounds` +
+  `InterCouplerDistance`; сравнение в мировых координатах, **без**
+  `WorldMover.currentMove`). Занятую стрелку нельзя перевести вручную,
+  маршрутом и в роспуске (в роспуске исключаются подталкиваемый отцеп и
+  локомотив на подходе). Кэши компонентов/длин/ключей.
+- **Занятость на карте** — только ветка `selectedBranch` рисуется красным
+  (`updateJunctionOverlay`). В `/updates` уходит только изменённая часть
+  стрелок: ревизии в `RailTracks.Junctions` (`GetJunctionStateDelta`),
+  ревизия хранится в `Sessions.Session.junctionRevision`.
+- **Владение роспуском** — `HumpYardEngine.Owner`; сервер отвечает 409 на
+  чужие `start/stop/select/plan/skip`; в UI кнопка «Роспуск (логин)» серая у
+  остальных. Если владелец не активен 30 с (`Sessions.IsUserFresh`), роспуск
+  останавливается.
+- **Пересечения роспусков** — `Start` отказывает, если у другой горки тот же
+  путь начала или общие стрелки маршрутов.
+- **Журнал роспуска** — `UpdateHumpLog`: синий `waiting`, зелёный `rolling`,
+  серый `entered` (последний вагон на целевом пути, скорость в этот момент),
+  красный `wrong` (голова на пути вне `cut.RouteIndex`, в скобках фактический
+  путь). `CarData.ResolveTrackId` и `HumpYardEngine.ResolveCarTrack` берут
+  `CurrentTrack` → задняя тележка → передняя; если всё пусто — проверка по
+  координатам пути.
+- **Автоматический режим по плану** — `BuildCutGroup`/`FindCutLastCar`: если у
+  отцепа есть `PlannedGuids` (их присылает «Выбрать поезд»), состав отцепа и
+  хвостовой вагон берутся из плана, а не из сцепки; расцепленный пополам отцеп
+  всё равно едет на один путь, следующий отцеп ждёт последний плановый вагон.
+  Для тестов используйте подготовленный сейв «ТЕСТ СЕЙВ»
+  `00015_2026-12-11_06_44_49.save` (сессия `FreeRoam/002_FreeRoam_3`): более
+  новые `*.save` в папке `Saves` перед запуском переименовывать/убирать,
+  иначе `-continueGame:FreeRoam` загрузит их, а не тестовый сейв.
+- **Жёлтый маршрут роспуска** — `currentRoute` отдаёт подготовленную часть
+  маршрута до первой непереведённой стрелки; фронтенд подсвечивает её
+  жёлтым на 1.5 с (`updateHumpRouteHighlight`).
+- **Плавность карты** — маркеры вагонов интерполируются между обновлениями
+  (`carRenderPositions`, `animateCars`), теги `trainset-*` — 10 Гц, список
+  стрелок кэшируется на 30 с и сбрасывается при загрузке/выгрузке мира.
+- **Настройки UMM** — переведены на русский; добавлены зазоры роспуска и
+  список стрелок.
 
 ## 6. Frontend
 

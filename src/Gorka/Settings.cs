@@ -9,6 +9,7 @@ namespace DvMod.Gorka
 {
     public class Settings : UnityModManager.ModSettings
     {
+        public string language = "en";
         public int serverPort = 7255;
         public string serverPassword = "";
         public Permissions permissions = new Permissions();
@@ -19,8 +20,9 @@ namespace DvMod.Gorka
         public float kzpRefreshSeconds = 3f;
         public float junctionReleaseGap = 1.0f;
         public float junctionExtraGap = 2.5f;
-        public float junctionSafeGap = 2.5f;
+        public float junctionSafeGap = 1.0f;
         public string junctionExtraGapSwitches = "S-0412-HB";
+        public int settingsRevision = 0;
 
         private string? standardCarLengthText;
         private string? kzpRefreshSecondsText;
@@ -38,10 +40,23 @@ namespace DvMod.Gorka
         {
             GUILayout.BeginVertical(GUILayout.ExpandWidth(false));
 
+            // Language selector is always bilingual so it can be found in any language.
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Language / Язык:");
+            if (GUILayout.Toggle(language != "ru", " English ", GUILayout.ExpandWidth(false)))
+            {
+                if (language == "ru") language = "en";
+            }
+            if (GUILayout.Toggle(language == "ru", " Русский ", GUILayout.ExpandWidth(false)))
+            {
+                if (language != "ru") language = "ru";
+            }
+            GUILayout.EndHorizontal();
+
             if (uncommittedPort == "initial")
                 uncommittedPort = serverPort.ToString();
 
-            GUILayout.Label($"Network port (1024{EnDash}65535)");
+            GUILayout.Label(Loc.T($"Сетевой порт (1024{EnDash}65535)", $"Network port (1024{EnDash}65535)"));
             uncommittedPort = GUILayout.TextField(uncommittedPort, maxLength: 5);
             uncommittedPort = new string(uncommittedPort.Where(c => char.IsDigit(c)).ToArray());
             bool isValidPort = int.TryParse(uncommittedPort, out var parsed) && parsed >= 1024 && parsed <= 65535;
@@ -50,12 +65,12 @@ namespace DvMod.Gorka
                 if (parsed != serverPort)
                 {
                     serverPort = parsed;
-                    message = "Порт сохранён. Перезапустите игру.";
+                    message = Loc.T("Порт сохранён. Перезапустите игру.", "Port saved. Restart the game.");
                 }
             }
             else
             {
-                message = "Порт должен быть 1024-65535";
+                message = Loc.T("Порт должен быть 1024-65535", "Port must be 1024-65535");
             }
 
             GUILayout.BeginHorizontal();
@@ -63,7 +78,7 @@ namespace DvMod.Gorka
             GUILayout.EndHorizontal();
 
             GUILayout.BeginHorizontal();
-            GUILayout.Label("Password (blank for none)");
+            GUILayout.Label(Loc.T("Пароль (пусто — без пароля)", "Password (blank for none)"));
             serverPassword = GUILayout.TextField(serverPassword);
             GUILayout.EndHorizontal();
 
@@ -71,16 +86,16 @@ namespace DvMod.Gorka
 
             var newShowUndiscoveredLocomotives = GUILayout.Toggle(
                 showUndiscoveredLocomotives,
-                "Show undiscovered locomotives");
+                Loc.T("Показывать неоткрытые локомотивы", "Show undiscovered locomotives"));
             if (newShowUndiscoveredLocomotives != showUndiscoveredLocomotives)
             {
                 showUndiscoveredLocomotives = newShowUndiscoveredLocomotives;
                 CarUpdater.ForceCarRefresh();
             }
 
-            enableLogging = GUILayout.Toggle(enableLogging, "Enable logging");
+            enableLogging = GUILayout.Toggle(enableLogging, Loc.T("Включить логирование", "Enable logging"));
 
-            GUILayout.Label("Условная длина вагона, м (КЗП и длина состава)");
+            GUILayout.Label(Loc.T("Условная длина вагона, м (КЗП и длина состава)", "Standard car length, m (KZP and train length)"));
             if (standardCarLengthText == null)
                 standardCarLengthText = standardCarLength.ToString("0.0", CultureInfo.InvariantCulture);
             standardCarLengthText = GUILayout.TextField(standardCarLengthText, maxLength: 6);
@@ -91,7 +106,7 @@ namespace DvMod.Gorka
                     standardCarLength = parsedLength;
             }
 
-            GUILayout.Label("КЗП: частота обновления, сек (по умолчанию 3)");
+            GUILayout.Label(Loc.T("КЗП: частота обновления, сек (по умолчанию 3)", "KZP: refresh rate, s (default 3)"));
             if (kzpRefreshSecondsText == null)
                 kzpRefreshSecondsText = kzpRefreshSeconds.ToString("0.0", CultureInfo.InvariantCulture);
             kzpRefreshSecondsText = GUILayout.TextField(kzpRefreshSecondsText, maxLength: 5);
@@ -102,7 +117,7 @@ namespace DvMod.Gorka
                     kzpRefreshSeconds = parsedRefresh;
             }
 
-            GUILayout.Label("Роспуск: зазор отпускания отцепа, м (по умолчанию 1.0)");
+            GUILayout.Label(Loc.T("Роспуск: зазор отпускания отцепа, м (по умолчанию 1.0)", "Hump: cut release gap, m (default 1.0)"));
             if (junctionReleaseGapText == null)
                 junctionReleaseGapText = junctionReleaseGap.ToString("0.0", CultureInfo.InvariantCulture);
             junctionReleaseGapText = GUILayout.TextField(junctionReleaseGapText, maxLength: 5);
@@ -113,7 +128,7 @@ namespace DvMod.Gorka
                     junctionReleaseGap = parsedReleaseGap;
             }
 
-            GUILayout.Label("Роспуск: зазор для стрелок из списка, м (по умолчанию 2.5)");
+            GUILayout.Label(Loc.T("Роспуск: зазор для стрелок из списка, м (по умолчанию 2.5)", "Hump: gap for listed switches, m (default 2.5)"));
             if (junctionExtraGapText == null)
                 junctionExtraGapText = junctionExtraGap.ToString("0.0", CultureInfo.InvariantCulture);
             junctionExtraGapText = GUILayout.TextField(junctionExtraGapText, maxLength: 5);
@@ -124,10 +139,10 @@ namespace DvMod.Gorka
                     junctionExtraGap = parsedExtraGap;
             }
 
-            GUILayout.Label("Роспуск: стрелки с увеличенным зазором (через запятую)");
+            GUILayout.Label(Loc.T("Роспуск: стрелки с увеличенным зазором (через запятую)", "Hump: switches with extra gap (comma separated)"));
             junctionExtraGapSwitches = GUILayout.TextField(junctionExtraGapSwitches ?? "");
 
-            GUILayout.Label("Стрелки: зазор занятости, м (по умолчанию 2.5)");
+            GUILayout.Label(Loc.T("Стрелки: зазор занятости, м (по умолчанию 1.0)", "Switches: occupancy gap, m (default 1.0)"));
             if (junctionSafeGapText == null)
                 junctionSafeGapText = junctionSafeGap.ToString("0.0", CultureInfo.InvariantCulture);
             junctionSafeGapText = GUILayout.TextField(junctionSafeGapText, maxLength: 5);
@@ -255,7 +270,7 @@ namespace DvMod.Gorka
 
         public void Draw()
         {
-			GUILayout.Label("Dispatcher permissions:");
+			GUILayout.Label(Loc.T("Права диспетчеров:", "Dispatcher permissions:"));
 			GUILayout.BeginHorizontal("box", GUILayout.ExpandWidth(false));
 			DrawNamesColumn();
 			DrawConnectedColumn();
@@ -279,36 +294,36 @@ namespace DvMod.Gorka
 
         private void DrawNamesColumn()
         {
-            DrawColumn("Name", p => GUILayout.Label(p.name));
+            DrawColumn(Loc.T("Имя", "Name"), p => GUILayout.Label(p.name));
         }
 
         private void DrawConnectedColumn()
         {
             var connectedUsers = Sessions.GetUsersWithActiveSessions();
-            DrawColumn("Connected", p => GUILayout.Toggle(connectedUsers.Contains(p.name), ""));
+            DrawColumn(Loc.T("Подключён", "Connected"), p => GUILayout.Toggle(connectedUsers.Contains(p.name), ""));
         }
 
         private void DrawJunctionsColumn()
         {
-            DrawColumn("Junctions", p => p.canToggleJunctions = GUILayout.Toggle(p.canToggleJunctions, ""));
+            DrawColumn(Loc.T("Стрелки", "Junctions"), p => p.canToggleJunctions = GUILayout.Toggle(p.canToggleJunctions, ""));
         }
 
 		private void DrawLocoControlColumn()
 		{
-			DrawColumn("Locomotive Control", p => p.canControlLocomotives = GUILayout.Toggle(p.canControlLocomotives, ""));
+			DrawColumn(Loc.T("Управление локомотивом", "Locomotive control"), p => p.canControlLocomotives = GUILayout.Toggle(p.canControlLocomotives, ""));
 		}
 
 		private void DrawSignalControlColumn()
 		{
-			DrawColumn("Signal Control", p => p.canControlSignals = GUILayout.Toggle(p.canControlSignals, ""));
+			DrawColumn(Loc.T("Управление сигналами", "Signal control"), p => p.canControlSignals = GUILayout.Toggle(p.canControlSignals, ""));
 		}
 		private void DrawPlayerBlipsColumn()
         {
-            DrawColumn("Player Blips", p => p.canSeePlayerBlips = GUILayout.Toggle(p.canSeePlayerBlips, ""));
+            DrawColumn(Loc.T("Метки игроков", "Player blips"), p => p.canSeePlayerBlips = GUILayout.Toggle(p.canSeePlayerBlips, ""));
         }
         private void DrawSeeLocomotivesColumn()
         {
-            DrawColumn("Locomotive Visibility", p => p.canSeeLocomotives = GUILayout.Toggle(p.canSeeLocomotives, ""));
+            DrawColumn(Loc.T("Видимость локомотивов", "Locomotive visibility"), p => p.canSeeLocomotives = GUILayout.Toggle(p.canSeeLocomotives, ""));
         }
     }
 
@@ -318,10 +333,10 @@ namespace DvMod.Gorka
 
         public void Draw()
         {
-            GUILayout.Label("Feature Flags:");
+            GUILayout.Label(Loc.T("Флаги функций:", "Feature flags:"));
             GUILayout.BeginHorizontal("box", GUILayout.ExpandWidth(false));
             GUILayout.BeginVertical();
-            enableSignals = GUILayout.Toggle(enableSignals, "Enable signals");
+            enableSignals = GUILayout.Toggle(enableSignals, Loc.T("Включить сигналы", "Enable signals"));
             GUILayout.EndVertical();
             GUILayout.EndHorizontal();
         }

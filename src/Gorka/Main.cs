@@ -29,6 +29,8 @@ namespace DvMod.Gorka
             {
             }
 
+            MigrateSettings(modEntry);
+
             mod.OnGUI = OnGUI;
             mod.OnSaveGUI = OnSaveGUI;
             mod.OnToggle = OnToggle;
@@ -39,6 +41,30 @@ namespace DvMod.Gorka
         private static void OnGUI(UnityModManager.ModEntry modEntry)
         {
             settings.Draw();
+        }
+
+        /// <summary>
+        /// One-off settings upgrades between versions.
+        /// </summary>
+        private static void MigrateSettings(UnityModManager.ModEntry modEntry)
+        {
+            if (settings.settingsRevision >= 1)
+                return;
+
+            // 0.1.12: the switch occupancy gap dropped from 2.5 m to 1.0 m so a
+            // switch can be thrown right after the previous cut clears. Only
+            // touch the value if it still has the old default.
+            if (Math.Abs(settings.junctionSafeGap - 2.5f) < 0.01f)
+                settings.junctionSafeGap = 1.0f;
+            settings.settingsRevision = 1;
+
+            try
+            {
+                settings.Save(modEntry);
+            }
+            catch
+            {
+            }
         }
 
         private static void OnSaveGUI(UnityModManager.ModEntry modEntry)
@@ -108,6 +134,8 @@ namespace DvMod.Gorka
         private static void Start()
         {
             // Start() is only called once WorldStreamingInit.IsLoaded is true
+            Junctions.ResetLiveJunctions();
+            JunctionSafety.Reset();
             HttpServer.Create();
             Updater.Create();
             CarUpdater.Start();
@@ -118,6 +146,7 @@ namespace DvMod.Gorka
         {
             HumpYard.Reset();
             JunctionSafety.Reset();
+            Junctions.ResetLiveJunctions();
             CarUpdater.Stop();
             Updater.Destroy();
             HttpServer.Destroy();

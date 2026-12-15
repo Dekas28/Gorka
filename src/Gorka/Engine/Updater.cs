@@ -59,6 +59,9 @@ namespace DvMod.Gorka
         {
             while (true)
             {
+                // 10 updates per second is enough for the map and keeps the
+                // main thread free while a train is rolling.
+                yield return WaitFor.Seconds(0.1f);
                 foreach (var trainset in Trainset.allSets)
                 {
                     if (!trainset.firstCar.isStationary)
@@ -66,7 +69,6 @@ namespace DvMod.Gorka
                         CarUpdater.MarkTrainsetAsDirty(trainset);
                     }
                 }
-                yield return null;
             }
         }
 

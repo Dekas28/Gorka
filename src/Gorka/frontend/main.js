@@ -1,3 +1,7 @@
+const GORKA_LANG = (typeof window !== 'undefined' && window.GORKA_LANG === 'ru') ? 'ru' : 'en';
+// Picks the Russian or the English UI string (English is the default).
+const TXT = (ru, en) => (GORKA_LANG === 'ru' ? ru : en);
+
 const initialZoom = 20;
 const earthCircumference = 40e6;
 const metersToDegrees = 360 / earthCircumference;
@@ -232,7 +236,7 @@ function jobElem(jobId, jobData) {
 	if (jobData.isActive === true) {
 		const completeButton = document.createElement('button');
 		completeButton.classList.add('jobList-acceptButton');
-		completeButton.textContent = 'Сдать';
+		completeButton.textContent = TXT('Сдать', 'Complete');
 		completeButton.title = `Complete job ${jobId}`;
 		completeButton.addEventListener('click', event => {
 			event.stopPropagation();
@@ -242,7 +246,7 @@ function jobElem(jobId, jobData) {
 	} else {
 		const acceptButton = document.createElement('button');
 		acceptButton.classList.add('jobList-acceptButton');
-		acceptButton.textContent = 'Принять';
+		acceptButton.textContent = TXT('Принять', 'Accept');
 		acceptButton.title = `Accept job ${jobId}`;
 		acceptButton.addEventListener('click', event => {
 			event.stopPropagation();
@@ -323,21 +327,21 @@ function jobElem(jobId, jobData) {
 
 function translateJobError(message) {
 	switch (message) {
-		case 'job not found': return 'заказ не найден';
-		case 'job validator is disabled': return 'валидатор заказов отключён';
-		case 'job validator is busy': return 'валидатор заказов занят, попробуйте ещё раз';
-		case 'too many active jobs': return 'достигнут лимит активных заказов';
-		case 'missing required license': return 'нет нужной лицензии';
-		case 'job cannot be taken due to debt': return 'нельзя брать заказы из-за долга';
-		case 'job is not finished': return 'заказ ещё не выполнен';
-		case 'job validator not found': return 'валидатор заказов не найден';
-		case 'job was not accepted by the validator': return 'валидатор не принял заказ';
-		case 'internal error': return 'внутренняя ошибка';
+		case 'job not found': return TXT('заказ не найден', 'job not found');
+		case 'job validator is disabled': return TXT('валидатор заказов отключён', 'job validator is disabled');
+		case 'job validator is busy': return TXT('валидатор заказов занят, попробуйте ещё раз', 'job validator is busy, try again');
+		case 'too many active jobs': return TXT('достигнут лимит активных заказов', 'active job limit reached');
+		case 'missing required license': return TXT('нет нужной лицензии', 'missing required license');
+		case 'job cannot be taken due to debt': return TXT('нельзя брать заказы из-за долга', 'cannot take jobs due to debt');
+		case 'job is not finished': return TXT('заказ ещё не выполнен', 'job is not finished');
+		case 'job validator not found': return TXT('валидатор заказов не найден', 'job validator not found');
+		case 'job was not accepted by the validator': return TXT('валидатор не принял заказ', 'job was not accepted by the validator');
+		case 'internal error': return TXT('внутренняя ошибка', 'internal error');
 	}
 	if (message.startsWith('job is not in progress'))
-		return 'заказ не в работе';
+		return TXT('заказ не в работе', 'job is not in progress');
 	if (message.startsWith('job is already '))
-		return 'заказ уже недоступен';
+		return TXT('заказ уже недоступен', 'job is no longer available');
 	return message;
 }
 
@@ -352,8 +356,8 @@ function acceptJob(jobId, button) {
 	fetch(url, { method: 'POST' })
 		.then(async response => {
 			if (response.ok) {
-				button.textContent = 'Принято';
-				showRouteBanner(`Заказ <b>${jobId}</b> принят`, 'ok', 5000);
+				button.textContent = TXT('Принято', 'Accepted');
+				showRouteBanner(TXT(`Заказ <b>${jobId}</b> принят`, `Job <b>${jobId}</b> accepted`), 'ok', 5000);
 				return;
 			}
 			let message = `HTTP ${response.status}`;
@@ -369,7 +373,7 @@ function acceptJob(jobId, button) {
 			button.disabled = false;
 			button.textContent = originalText;
 			console.error(`Failed to accept job ${jobId}:`, error);
-			showRouteBanner(`Не удалось принять заказ <b>${jobId}</b>: ${error.message}`, 'error', 8000);
+			showRouteBanner(TXT(`Не удалось принять заказ <b>${jobId}</b>: ${error.message}`, `Failed to accept job <b>${jobId}</b>: ${error.message}`), 'error', 8000);
 		});
 }
 
@@ -384,8 +388,8 @@ function completeJob(jobId, button) {
 	fetch(url, { method: 'POST' })
 		.then(async response => {
 			if (response.ok) {
-				button.textContent = 'Сдано';
-				showRouteBanner(`Заказ <b>${jobId}</b> сдан`, 'ok', 5000);
+				button.textContent = TXT('Сдано', 'Completed');
+				showRouteBanner(TXT(`Заказ <b>${jobId}</b> сдан`, `Job <b>${jobId}</b> completed`), 'ok', 5000);
 				return;
 			}
 			let message = `HTTP ${response.status}`;
@@ -401,7 +405,7 @@ function completeJob(jobId, button) {
 			button.disabled = false;
 			button.textContent = originalText;
 			console.error(`Failed to complete job ${jobId}:`, error);
-			showRouteBanner(`Не удалось сдать заказ <b>${jobId}</b>: ${error.message}`, 'error', 8000);
+			showRouteBanner(TXT(`Не удалось сдать заказ <b>${jobId}</b>: ${error.message}`, `Failed to complete job <b>${jobId}</b>: ${error.message}`), 'error', 8000);
 		});
 }
 
@@ -722,7 +726,7 @@ function updateJunctionOverlay(jid, selectedBranch, occupied, occupiedBy) {
 	junction.marker.getElement().innerHTML =
 		createJunctionShape(selectedBranch, junction.straight) + createJunctionLabel(jid);
 	junction.marker.getElement().title = junction.occupied
-		? `Стрелка занята вагоном ${junction.occupiedBy || '?'}`
+		? TXT(`Стрелка занята вагоном ${junction.occupiedBy || '?'}`, `Switch occupied by car ${junction.occupiedBy || '?'}`)
 		: '';
 
 	const selectedTrackId = junction.branches ? junction.branches[selectedBranch] : undefined;
@@ -829,8 +833,8 @@ function updateAllJunctions(states) {
 sidebar.addPanel({
 	id: 'humpTab',
 	tab: '<i class="fas fa-sort-amount-down"></i>',
-	title: 'Расформирование',
-	pane: `<div id="humpPane">
+	title: TXT('Расформирование', 'Hump Yard'),
+	pane: TXT(`<div id="humpPane">
 		<div id="destinationModeRow">
 			<label for="destinationMode">Показывать:</label>
 			<select id="destinationMode">
@@ -926,7 +930,103 @@ sidebar.addPanel({
 				<div id="humpExtraRunLog" class="humpRunLog"></div>
 			</div>
 		</div>
-	</div>`,
+	</div>`, `<div id="humpPane">
+		<div id="destinationModeRow">
+			<label for="destinationMode">Show:</label>
+			<select id="destinationMode">
+				<option value="station">Station</option>
+				<option value="mark">Mark</option>
+				<option value="carNumber">Car number</option>
+			</select>
+		</div>
+		<button id="humpPrepareButton" type="button" class="humpPrepareButton">Prepare for hump</button>
+		<div id="humpAssignmentsSection" class="humpAssignmentsSection">
+			<button id="humpAssignmentsToggle" type="button" class="humpAssignmentsToggle">Marking table ▾</button>
+			<div id="humpAssignmentsBody" class="humpAssignmentsBody" style="display:none">
+				<table id="destinationTable">
+					<thead><tr><th>Station</th><th>Mark</th><th>Track</th></tr></thead>
+					<tbody id="destinationTableBody"></tbody>
+				</table>
+				<div id="destinationSaveRow">
+					<input id="destinationSaveName" type="text" placeholder="Name (optional)" maxlength="80" autocomplete="off">
+					<button id="destinationSaveButton" type="button">Save markings</button>
+				</div>
+				<div id="destinationFilesTitle">Saved markings</div>
+				<div id="destinationFileList"></div>
+			</div>
+		</div>
+		<div id="humpOperationsSection" class="humpOperationsSection">
+			<button id="humpOperationsToggle" type="button" class="humpAssignmentsToggle">Hump (main) ▾</button>
+			<div id="humpOperationsBody" class="humpOperationsBody">
+				<div class="humpSection">
+					<button id="humpPickStartButton" type="button" class="humpActionButton">Hump from track</button>
+					<div id="humpStartTrack" class="humpTrackValue">—</div>
+				</div>
+				<div class="humpSection">
+					<button id="humpPickDestButton" type="button" class="humpActionButton">Destination tracks</button>
+					<div id="humpDestList" class="humpDestList"></div>
+				</div>
+				<button id="kzpOpenButton" type="button" class="humpActionButton kzpOpenButton" title="Track occupancy control">KZP — track occupancy control</button>
+				<div id="humpModeRow" class="humpModeRow">
+					<button id="humpModeRouteButton" type="button" class="humpModeButton humpModeActive">Route</button>
+					<button id="humpModeAutoButton" type="button" class="humpModeButton">Auto</button>
+				</div>
+				<div id="humpRouteSection">
+					<table id="humpTable">
+						<thead><tr><th>Cut #</th><th>Track</th><th></th></tr></thead>
+						<tbody id="humpTableBody"></tbody>
+					</table>
+					<div id="humpAddRow">
+						<button id="humpAddTailButton" type="button" class="humpSmallButton">Add</button>
+						<button id="humpAddHeadButton" type="button" class="humpSmallButton">To head</button>
+					</div>
+				</div>
+				<div id="humpAutoSection" style="display:none">
+					<div id="humpAutoTrainRow">
+						<button id="humpSelectTrainButton" type="button" class="humpActionButton">Select train</button>
+						<button id="humpReverseTrainButton" type="button" class="humpSmallButton">Reverse</button>
+					</div>
+					<table id="humpAutoTable">
+						<thead><tr><th>Cut #</th><th>Track</th><th>Cars</th><th>Dest.</th></tr></thead>
+						<tbody id="humpAutoTableBody"></tbody>
+					</table>
+				</div>
+				<button id="humpRunButton" type="button" class="humpRunButton">Hump</button>
+				<div id="humpStatus" class="humpStatus"></div>
+				<div id="humpRunLog" class="humpRunLog"></div>
+			</div>
+		</div>
+		<div id="humpExtraSection" class="humpOperationsSection">
+			<button id="humpExtraToggle" type="button" class="humpAssignmentsToggle">Hump (extra) ▾</button>
+			<div id="humpExtraBody" class="humpOperationsBody" style="display:none">
+				<div id="humpExtraHint" class="humpExtraHint">
+					The extra hump works in route mode only.
+					The marking table and car destinations do not apply here — they
+					are used only by the main hump. Choose the start track,
+					destination tracks and assign a track to every cut manually.
+				</div>
+				<div class="humpSection">
+					<button id="humpExtraPickStartButton" type="button" class="humpActionButton">Hump from track</button>
+					<div id="humpExtraStartTrack" class="humpTrackValue">—</div>
+				</div>
+				<div class="humpSection">
+					<button id="humpExtraPickDestButton" type="button" class="humpActionButton">Destination tracks</button>
+					<div id="humpExtraDestList" class="humpDestList"></div>
+				</div>
+				<table id="humpExtraTable">
+					<thead><tr><th>Cut #</th><th>Track</th><th></th></tr></thead>
+					<tbody id="humpExtraTableBody"></tbody>
+				</table>
+				<div id="humpExtraAddRow">
+					<button id="humpExtraAddTailButton" type="button" class="humpSmallButton">Add</button>
+					<button id="humpExtraAddHeadButton" type="button" class="humpSmallButton">To head</button>
+				</div>
+				<button id="humpExtraRunButton" type="button" class="humpRunButton">Hump</button>
+				<div id="humpExtraStatus" class="humpStatus"></div>
+				<div id="humpExtraRunLog" class="humpRunLog"></div>
+			</div>
+		</div>
+	</div>`),
 });
 
 // KZP: track occupancy control for the hump yard destination tracks.
@@ -1052,6 +1152,41 @@ function humpCanControl(state) {
 	return owner === '' || user === '' || owner === user;
 }
 
+// Yellow highlight of the route the hump prepares for the current cut. It is
+// shown for a few seconds whenever the prepared route changes (hump start or
+// the next cut becomes current), so the dispatcher can see where the cut goes.
+let humpRouteHighlightLayers = [];
+let humpRouteHighlightKey = null;
+let humpRouteHighlightTimer = null;
+
+function clearHumpRouteHighlight() {
+	if (humpRouteHighlightTimer !== null) {
+		clearTimeout(humpRouteHighlightTimer);
+		humpRouteHighlightTimer = null;
+	}
+	humpRouteHighlightLayers.forEach(layer => map.removeLayer(layer));
+	humpRouteHighlightLayers = [];
+}
+
+function updateHumpRouteHighlight(state) {
+	if (!state || !state.active || !Array.isArray(state.currentRoute) || state.currentRoute.length === 0) {
+		humpRouteHighlightKey = null;
+		clearHumpRouteHighlight();
+		return;
+	}
+
+	const key = `${state.currentCutId || ''}:${state.currentRoute.join(',')}`;
+	if (key === humpRouteHighlightKey)
+		return;
+
+	humpRouteHighlightKey = key;
+	clearHumpRouteHighlight();
+	humpRouteHighlightLayers = state.currentRoute
+		.map(trackId => highlightTrack(trackId, '#ffd21e', 5))
+		.filter(layer => layer !== null);
+	humpRouteHighlightTimer = setTimeout(clearHumpRouteHighlight, 1500);
+}
+
 function humpActiveCuts() {
 	return humpState && Array.isArray(humpState.cuts) ? humpState.cuts : [];
 }
@@ -1127,6 +1262,7 @@ function appendHumpSwitchActions(status, state, extra) {
 	if (!state || !state.active || !Array.isArray(state.junctions))
 		return;
 
+	const canControl = humpCanControl(state);
 	const waiting = state.junctions.filter(j => j && (j.state === 'waiting-clearance' || j.state === 'blocked' || j.failed === true));
 	for (const junction of waiting.slice(0, 3)) {
 		const row = document.createElement('div');
@@ -1135,18 +1271,23 @@ function appendHumpSwitchActions(status, state, extra) {
 		const label = document.createElement('span');
 		const name = String(junction.id || '').split('#')[0];
 		const reason = junction.failed === true
-			? 'не перевелась'
-			: (junction.state === 'blocked' ? 'занята' : 'ждём отцепа');
-		label.textContent = `Стрелка ${name}: ${reason}`;
+			? TXT('не перевелась', 'failed')
+			: (junction.state === 'blocked' ? TXT('занята', 'occupied') : TXT('ждём отцепа', 'waiting for cut'));
+		label.textContent = TXT(`Стрелка ${name}: ${reason}`, `Switch ${name}: ${reason}`);
 
-		const button = document.createElement('button');
-		button.type = 'button';
-		button.className = 'humpSmallButton';
-		button.textContent = 'Перевести';
-		button.title = 'Принудительно передать стрелку следующему отцепу';
-		button.addEventListener('click', () => forceHumpJunction(junction.id, extra));
+		row.appendChild(label);
 
-		row.append(label, button);
+		// The force button is owner-only; observers see the reason, not the action.
+		if (canControl) {
+			const button = document.createElement('button');
+			button.type = 'button';
+			button.className = 'humpSmallButton';
+			button.textContent = TXT('Перевести', 'Throw');
+			button.title = TXT('Принудительно передать стрелку следующему отцепу', 'Force-hand the switch to the next cut');
+			button.addEventListener('click', () => forceHumpJunction(junction.id, extra));
+			row.appendChild(button);
+		}
+
 		status.appendChild(row);
 	}
 }
@@ -1169,7 +1310,7 @@ async function forceHumpJunction(junctionId, extra) {
 				applyHumpState(data);
 		}
 	} catch (error) {
-		showRouteBanner(`Не удалось перевести стрелку: ${error.message}`, 'error', 6000);
+		showRouteBanner(TXT(`Не удалось перевести стрелку: ${error.message}`, `Failed to throw the switch: ${error.message}`), 'error', 6000);
 	}
 }
 
@@ -1209,6 +1350,13 @@ function renderHumpStatus() {
 		status.appendChild(hint);
 	}
 
+	if (active && !humpCanControl(humpState)) {
+		const ownerLine = document.createElement('div');
+		ownerLine.className = 'humpStatusOwner';
+		ownerLine.textContent = TXT(`Роспуск ведёт ${humpOwner(humpState)}`, `Hump run by ${humpOwner(humpState)}`);
+		status.appendChild(ownerLine);
+	}
+
 	if (!active && humpState && humpState.info) {
 		const info = document.createElement('div');
 		info.className = 'humpStatusInfo';
@@ -1220,14 +1368,14 @@ function renderHumpStatus() {
 		const current = document.createElement('div');
 		current.className = 'humpStatusCurrent';
 		const track = humpState.currentCutTrack ? ` → ${trackDisplayName(humpState.currentCutTrack)}` : '';
-		current.textContent = `Текущий отцеп: ${humpState.currentCutNumber}${track}`;
+		current.textContent = TXT(`Текущий отцеп: ${humpState.currentCutNumber}${track}`, `Current cut: ${humpState.currentCutNumber}${track}`);
 		status.appendChild(current);
 	}
 
 	if (!active && !(humpState && (humpState.error || humpState.info || humpState.status))) {
 		const hint = document.createElement('div');
 		hint.className = 'humpStatusHint';
-		hint.textContent = 'Выберите «Расформирование с пути», добавьте «Пути для расформирования» и заполните таблицу отцепов.';
+		hint.textContent = TXT('Выберите «Расформирование с пути», добавьте «Пути для расформирования» и заполните таблицу отцепов.', 'Choose "Hump from track", add "Destination tracks" and fill in the cut table.');
 		status.appendChild(hint);
 	}
 
@@ -1236,12 +1384,19 @@ function renderHumpStatus() {
 
 function humpLogLine(entry) {
 	const cars = entry.cars > 0 ? entry.cars : '?';
-	const track = entry.track ? trackDisplayName(entry.track) : '—';
+	const track = entry.track ? trackDisplayName(entry.track) : '-';
 	let line = `${entry.number} - ${cars} - ${track}`;
+	if (entry.state === 'wrong') {
+		// The cut was assigned to one track but ended up on another; show the
+		// actual track so the mistake is visible at a glance.
+		if (entry.actualTrack)
+			line += ` (${trackDisplayName(entry.actualTrack)})`;
+		return line;
+	}
 	if (entry.state === 'entered' && entry.speed !== null && entry.speed !== undefined) {
 		const speed = Number(entry.speed);
 		if (Number.isFinite(speed))
-			line += ` (${speed.toFixed(1).replace('.0', '')} км/ч)`;
+			line += TXT(` (${speed.toFixed(1).replace('.0', '')} км/ч)`, ` (${speed.toFixed(1).replace('.0', '')} km/h)`);
 	}
 	return line;
 }
@@ -1261,7 +1416,7 @@ function renderHumpLog() {
 	container.style.display = 'flex';
 	const title = document.createElement('div');
 	title.className = 'humpRunLogTitle';
-	title.textContent = 'Лог роспуска';
+	title.textContent = TXT('Лог роспуска', 'Hump log');
 	container.appendChild(title);
 
 	for (const entry of entries) {
@@ -1300,14 +1455,14 @@ function renderHumpPanel() {
 
 	const assignmentsToggle = document.getElementById('humpAssignmentsToggle');
 	if (assignmentsToggle !== null)
-		assignmentsToggle.textContent = humpAssignmentsOpen ? 'Таблица разметки ▴' : 'Таблица разметки ▾';
+		assignmentsToggle.textContent = humpAssignmentsOpen ? TXT('Таблица разметки ▴', 'Marking table ▴') : TXT('Таблица разметки ▾', 'Marking table ▾');
 	const assignmentsBody = document.getElementById('humpAssignmentsBody');
 	if (assignmentsBody !== null)
 		assignmentsBody.style.display = humpAssignmentsOpen ? 'block' : 'none';
 
 	const operationsToggle = document.getElementById('humpOperationsToggle');
 	if (operationsToggle !== null)
-		operationsToggle.textContent = humpOperationsOpen ? 'Расформирование (основное) ▴' : 'Расформирование (основное) ▾';
+		operationsToggle.textContent = humpOperationsOpen ? TXT('Расформирование (основное) ▴', 'Hump (main) ▴') : TXT('Расформирование (основное) ▾', 'Hump (main) ▾');
 	const operationsBody = document.getElementById('humpOperationsBody');
 	if (operationsBody !== null)
 		operationsBody.style.display = humpOperationsOpen ? 'block' : 'none';
@@ -1325,7 +1480,7 @@ function renderHumpPanel() {
 		if (destinations.length === 0) {
 			const empty = document.createElement('span');
 			empty.className = 'humpDestEmpty';
-			empty.textContent = 'Пути окончания не добавлены';
+			empty.textContent = TXT('Пути окончания не добавлены', 'No destination tracks added');
 			destList.appendChild(empty);
 		}
 		for (const trackId of destinations) {
@@ -1340,7 +1495,7 @@ function renderHumpPanel() {
 			remove.type = 'button';
 			remove.className = 'humpDestRemove';
 			remove.textContent = '×';
-			remove.title = 'Убрать путь';
+			remove.title = TXT('Убрать путь', 'Remove track');
 			remove.disabled = active;
 			remove.addEventListener('click', () => removeHumpDestination(trackId));
 
@@ -1382,7 +1537,7 @@ function renderHumpPanel() {
 			remove.type = 'button';
 			remove.className = 'humpCutRemove';
 			remove.textContent = '×';
-			remove.title = 'Удалить отцеп';
+			remove.title = TXT('Удалить отцеп', 'Delete cut');
 			remove.disabled = active && cut.id === currentCutId;
 			remove.addEventListener('click', () => deleteHumpCut(cut.id));
 			actionCell.appendChild(remove);
@@ -1390,7 +1545,7 @@ function renderHumpPanel() {
 			row.append(numberCell, trackCell, actionCell);
 			if (active && cut.id !== currentCutId) {
 				row.classList.add('humpCutSelectable');
-				row.title = 'Сделать текущим';
+				row.title = TXT('Сделать текущим', 'Make current');
 				row.addEventListener('click', event => {
 					const tag = event.target && event.target.tagName;
 					if (tag === 'SELECT' || tag === 'OPTION' || tag === 'BUTTON')
@@ -1412,7 +1567,7 @@ function renderHumpPanel() {
 	if (prepare !== null) {
 		prepare.disabled = false;
 		prepare.classList.toggle('humpActionActive', humpPrepareMode);
-		prepare.title = 'Перекрыть рукава и отпустить тормоза у состава';
+		prepare.title = TXT('Перекрыть рукава и отпустить тормоза у состава', 'Close hoses and release train brakes');
 	}
 
 	const pickDest = document.getElementById('humpPickDestButton');
@@ -1436,14 +1591,14 @@ function renderHumpPanel() {
 		run.classList.toggle('humpRunActive', active);
 		run.classList.toggle('humpRunOwned', active && !canControl);
 		run.disabled = humpBusy || (!active && !canStartHump()) || (active && !canControl);
-		run.textContent = active ? (owner ? `Роспуск (${owner})` : 'Роспуск') : 'Начать';
+		run.textContent = active ? (owner ? TXT(`Роспуск (${owner})`, `Hump (${owner})`) : TXT('Роспуск', 'Hump')) : TXT('Начать', 'Start');
 		run.title = active
-			? (canControl ? 'Остановить роспуск' : `Роспуск ведёт ${owner}`)
+			? (canControl ? TXT('Остановить роспуск', 'Stop hump') : TXT(`Роспуск ведёт ${owner}`, `Hump run by ${owner}`))
 			: (canStartHump()
-				? 'Начать роспуск'
+				? TXT('Начать роспуск', 'Start hump')
 				: (auto
-					? 'Заполните таблицу разметки, выберите поезд и назначьте пути'
-					: 'Заполните путь начала, пути окончания и таблицу'));
+					? TXT('Заполните таблицу разметки, выберите поезд и назначьте пути', 'Fill in the marking table, select a train and assign tracks')
+					: TXT('Заполните путь начала, пути окончания и таблицу', 'Fill in the start track, destination tracks and the table')));
 	}
 
 	const selectTrain = document.getElementById('humpSelectTrainButton');
@@ -1491,13 +1646,13 @@ function setHumpPickMode(mode) {
 
 	if (mode === 'start') {
 		showRouteBanner(
-			'Кликните по пути начала (откуда идут вагоны)' +
-			'<span class="routeBanner-hint">Esc — отмена</span>',
+			TXT('Кликните по пути начала (откуда идут вагоны)', 'Click the start track (where the cars come from)') +
+			TXT('<span class="routeBanner-hint">Esc — отмена</span>', '<span class="routeBanner-hint">Esc — cancel</span>'),
 			'info', 0);
 	} else if (mode === 'dest') {
 		showRouteBanner(
-			'Кликайте по путям, на которые хотите расформировать состав.' +
-			'<span class="routeBanner-hint">Повторное нажатие или Escape — закончить</span>',
+			TXT('Кликайте по путям, на которые хотите расформировать состав.', 'Click the tracks you want to hump the train to.') +
+			TXT('<span class="routeBanner-hint">Повторное нажатие или Escape — закончить</span>', '<span class="routeBanner-hint">Click again or press Escape to finish</span>'),
 			'info', 0);
 	} else {
 		hideRouteBanner();
@@ -1515,7 +1670,7 @@ function handleHumpTrackPick(trackId) {
 		sendHumpPlan();
 		renderHumpPanel();
 		updateHumpHighlights();
-		showRouteBanner(`Путь начала: <b>${trackDisplayName(trackId)}</b>`, 'ok', 4000);
+		showRouteBanner(TXT(`Путь начала: <b>${trackDisplayName(trackId)}</b>`, `Start track: <b>${trackDisplayName(trackId)}</b>`), 'ok', 4000);
 		return;
 	}
 
@@ -1527,7 +1682,7 @@ function handleHumpTrackPick(trackId) {
 		renderHumpPanel();
 		renderDestinationTable();
 		updateHumpHighlights();
-		showRouteBanner(`Добавлен путь: <b>${trackDisplayName(trackId)}</b>`, 'ok', 2500);
+		showRouteBanner(TXT(`Добавлен путь: <b>${trackDisplayName(trackId)}</b>`, `Track added: <b>${trackDisplayName(trackId)}</b>`), 'ok', 2500);
 	}
 }
 
@@ -1667,7 +1822,7 @@ async function startHump() {
 	if (humpBusy)
 		return;
 	if (!canStartHump()) {
-		showRouteBanner('Заполните путь начала, пути окончания и таблицу отцепов', 'error', 6000);
+		showRouteBanner(TXT('Заполните путь начала, пути окончания и таблицу отцепов', 'Fill in the start track, destination tracks and the cut table'), 'error', 6000);
 		return;
 	}
 
@@ -1681,16 +1836,16 @@ async function startHump() {
 		});
 		const data = await response.json().catch(() => null);
 		if (!response.ok) {
-			showRouteBanner((data && data.error) || 'Не удалось начать роспуск', 'error', 10000);
+			showRouteBanner((data && data.error) || TXT('Не удалось начать роспуск', 'Failed to start the hump'), 'error', 10000);
 			await refreshHumpState();
 			return;
 		}
 		if (data)
 			applyHumpState(data);
 		if (humpState && humpState.active)
-			showRouteBanner('Роспуск включён', 'ok', 3000);
+			showRouteBanner(TXT('Роспуск включён', 'Hump started'), 'ok', 3000);
 	} catch (error) {
-		showRouteBanner(`Не удалось начать роспуск: ${error.message}`, 'error', 8000);
+		showRouteBanner(TXT(`Не удалось начать роспуск: ${error.message}`, `Failed to start the hump: ${error.message}`), 'error', 8000);
 	} finally {
 		humpBusy = false;
 		renderHumpPanel();
@@ -1710,14 +1865,14 @@ async function stopHump() {
 		});
 		const data = await response.json().catch(() => null);
 		if (!response.ok) {
-			showRouteBanner('Не удалось остановить роспуск', 'error', 6000);
+			showRouteBanner(TXT('Не удалось остановить роспуск', 'Failed to stop the hump'), 'error', 6000);
 			return;
 		}
 		if (data)
 			applyHumpState(data);
-		showRouteBanner('Роспуск выключен', 'info', 3000);
+		showRouteBanner(TXT('Роспуск выключен', 'Hump stopped'), 'info', 3000);
 	} catch (error) {
-		showRouteBanner(`Не удалось остановить роспуск: ${error.message}`, 'error', 6000);
+		showRouteBanner(TXT(`Не удалось остановить роспуск: ${error.message}`, `Failed to stop the hump: ${error.message}`), 'error', 6000);
 	} finally {
 		humpBusy = false;
 		renderHumpPanel();
@@ -1736,7 +1891,7 @@ async function selectHumpCut(cutId, extra) {
 		});
 		const data = await response.json().catch(() => null);
 		if (!response.ok) {
-			showRouteBanner((data && data.error) || 'Не удалось выбрать отцеп', 'error', 6000);
+			showRouteBanner((data && data.error) || TXT('Не удалось выбрать отцеп', 'Failed to select the cut'), 'error', 6000);
 			return;
 		}
 		if (data) {
@@ -1746,7 +1901,7 @@ async function selectHumpCut(cutId, extra) {
 				applyHumpState(data);
 		}
 	} catch (error) {
-		showRouteBanner(`Не удалось выбрать отцеп: ${error.message}`, 'error', 6000);
+		showRouteBanner(TXT(`Не удалось выбрать отцеп: ${error.message}`, `Failed to select the cut: ${error.message}`), 'error', 6000);
 	}
 }
 
@@ -1791,6 +1946,7 @@ function applyHumpState(data) {
 	const wasActive = !!(humpState && humpState.active);
 	humpState = data;
 	humpStateSignature = signature;
+	updateHumpRouteHighlight(data);
 
 	if (data.active && !wasActive && humpPrepareMode)
 		setHumpPrepareMode(false);
@@ -1947,6 +2103,13 @@ function renderHumpExtraStatus() {
 		status.appendChild(hint);
 	}
 
+	if (active && !humpCanControl(humpExtraState)) {
+		const ownerLine = document.createElement('div');
+		ownerLine.className = 'humpStatusOwner';
+		ownerLine.textContent = TXT(`Роспуск ведёт ${humpOwner(humpExtraState)}`, `Hump run by ${humpOwner(humpExtraState)}`);
+		status.appendChild(ownerLine);
+	}
+
 	if (!active && humpExtraState && humpExtraState.info) {
 		const info = document.createElement('div');
 		info.className = 'humpStatusInfo';
@@ -1958,14 +2121,14 @@ function renderHumpExtraStatus() {
 		const current = document.createElement('div');
 		current.className = 'humpStatusCurrent';
 		const track = humpExtraState.currentCutTrack ? ` → ${trackDisplayName(humpExtraState.currentCutTrack)}` : '';
-		current.textContent = `Текущий отцеп: ${humpExtraState.currentCutNumber}${track}`;
+		current.textContent = TXT(`Текущий отцеп: ${humpExtraState.currentCutNumber}${track}`, `Current cut: ${humpExtraState.currentCutNumber}${track}`);
 		status.appendChild(current);
 	}
 
 	if (!active && !(humpExtraState && (humpExtraState.error || humpExtraState.info || humpExtraState.status))) {
 		const hint = document.createElement('div');
 		hint.className = 'humpStatusHint';
-		hint.textContent = 'Выберите «Расформирование с пути», добавьте «Пути для расформирования» и заполните таблицу отцепов.';
+		hint.textContent = TXT('Выберите «Расформирование с пути», добавьте «Пути для расформирования» и заполните таблицу отцепов.', 'Choose "Hump from track", add "Destination tracks" and fill in the cut table.');
 		status.appendChild(hint);
 	}
 
@@ -1987,7 +2150,7 @@ function renderHumpExtraLog() {
 	container.style.display = 'flex';
 	const title = document.createElement('div');
 	title.className = 'humpRunLogTitle';
-	title.textContent = 'Лог роспуска (доп)';
+	title.textContent = TXT('Лог роспуска (доп)', 'Hump log (extra)');
 	container.appendChild(title);
 
 	for (const entry of entries) {
@@ -2007,7 +2170,7 @@ function renderHumpExtraPanel() {
 
 	const toggle = document.getElementById('humpExtraToggle');
 	if (toggle !== null)
-		toggle.textContent = humpExtraOpen ? 'Расформирование (доп) ▴' : 'Расформирование (доп) ▾';
+		toggle.textContent = humpExtraOpen ? TXT('Расформирование (доп) ▴', 'Hump (extra) ▴') : TXT('Расформирование (доп) ▾', 'Hump (extra) ▾');
 	const body = document.getElementById('humpExtraBody');
 	if (body !== null)
 		body.style.display = humpExtraOpen ? 'block' : 'none';
@@ -2025,7 +2188,7 @@ function renderHumpExtraPanel() {
 		if (destinations.length === 0) {
 			const empty = document.createElement('span');
 			empty.className = 'humpDestEmpty';
-			empty.textContent = 'Пути окончания не добавлены';
+			empty.textContent = TXT('Пути окончания не добавлены', 'No destination tracks added');
 			destList.appendChild(empty);
 		}
 		for (const trackId of destinations) {
@@ -2040,7 +2203,7 @@ function renderHumpExtraPanel() {
 			remove.type = 'button';
 			remove.className = 'humpDestRemove';
 			remove.textContent = '×';
-			remove.title = 'Убрать путь';
+			remove.title = TXT('Убрать путь', 'Remove track');
 			remove.disabled = active;
 			remove.addEventListener('click', () => removeHumpExtraDestination(trackId));
 
@@ -2082,7 +2245,7 @@ function renderHumpExtraPanel() {
 			remove.type = 'button';
 			remove.className = 'humpCutRemove';
 			remove.textContent = '×';
-			remove.title = 'Удалить отцеп';
+			remove.title = TXT('Удалить отцеп', 'Delete cut');
 			remove.disabled = active && cut.id === currentCutId;
 			remove.addEventListener('click', () => deleteHumpExtraCut(cut.id));
 			actionCell.appendChild(remove);
@@ -2090,7 +2253,7 @@ function renderHumpExtraPanel() {
 			row.append(numberCell, trackCell, actionCell);
 			if (active && cut.id !== currentCutId) {
 				row.classList.add('humpCutSelectable');
-				row.title = 'Сделать текущим';
+				row.title = TXT('Сделать текущим', 'Make current');
 				row.addEventListener('click', event => {
 					const tag = event.target && event.target.tagName;
 					if (tag === 'SELECT' || tag === 'OPTION' || tag === 'BUTTON')
@@ -2129,12 +2292,12 @@ function renderHumpExtraPanel() {
 		run.classList.toggle('humpRunActive', active);
 		run.classList.toggle('humpRunOwned', active && !canControl);
 		run.disabled = humpExtraBusy || (!active && !canStartHumpExtra()) || (active && !canControl);
-		run.textContent = active ? (owner ? `Роспуск (${owner})` : 'Роспуск') : 'Начать';
+		run.textContent = active ? (owner ? TXT(`Роспуск (${owner})`, `Hump (${owner})`) : TXT('Роспуск', 'Hump')) : TXT('Начать', 'Start');
 		run.title = active
-			? (canControl ? 'Остановить роспуск' : `Роспуск ведёт ${owner}`)
+			? (canControl ? TXT('Остановить роспуск', 'Stop hump') : TXT(`Роспуск ведёт ${owner}`, `Hump run by ${owner}`))
 			: (canStartHumpExtra()
-				? 'Начать роспуск'
-				: 'Заполните путь начала, пути окончания и таблицу');
+				? TXT('Начать роспуск', 'Start hump')
+				: TXT('Заполните путь начала, пути окончания и таблицу', 'Fill in the start track, destination tracks and the table'));
 	}
 
 	renderHumpExtraStatus();
@@ -2188,13 +2351,13 @@ function setHumpExtraPickMode(mode) {
 
 	if (mode === 'start') {
 		showRouteBanner(
-			'Кликните по пути начала для дополнительного расформирования' +
-			'<span class="routeBanner-hint">Esc — отмена</span>',
+			TXT('Кликните по пути начала для дополнительного расформирования', 'Click the start track for the extra hump') +
+			TXT('<span class="routeBanner-hint">Esc — отмена</span>', '<span class="routeBanner-hint">Esc — cancel</span>'),
 			'info', 0);
 	} else if (mode === 'dest') {
 		showRouteBanner(
-			'Кликайте по путям, на которые хотите расформировать состав.' +
-			'<span class="routeBanner-hint">Повторное нажатие или Escape — закончить</span>',
+			TXT('Кликайте по путям, на которые хотите расформировать состав.', 'Click the tracks you want to hump the train to.') +
+			TXT('<span class="routeBanner-hint">Повторное нажатие или Escape — закончить</span>', '<span class="routeBanner-hint">Click again or press Escape to finish</span>'),
 			'info', 0);
 	} else {
 		hideRouteBanner();
@@ -2212,7 +2375,7 @@ function handleHumpExtraTrackPick(trackId) {
 		sendHumpExtraPlan();
 		renderHumpExtraPanel();
 		updateHumpExtraHighlights();
-		showRouteBanner(`Путь начала: <b>${trackDisplayName(trackId)}</b>`, 'ok', 4000);
+		showRouteBanner(TXT(`Путь начала: <b>${trackDisplayName(trackId)}</b>`, `Start track: <b>${trackDisplayName(trackId)}</b>`), 'ok', 4000);
 		return;
 	}
 
@@ -2222,7 +2385,7 @@ function handleHumpExtraTrackPick(trackId) {
 		sendHumpExtraPlan();
 		renderHumpExtraPanel();
 		updateHumpExtraHighlights();
-		showRouteBanner(`Добавлен путь: <b>${trackDisplayName(trackId)}</b>`, 'ok', 2500);
+		showRouteBanner(TXT(`Добавлен путь: <b>${trackDisplayName(trackId)}</b>`, `Track added: <b>${trackDisplayName(trackId)}</b>`), 'ok', 2500);
 	}
 }
 
@@ -2348,7 +2511,7 @@ async function startHumpExtra() {
 	if (humpExtraBusy)
 		return;
 	if (!canStartHumpExtra()) {
-		showRouteBanner('Заполните путь начала, пути окончания и таблицу отцепов', 'error', 6000);
+		showRouteBanner(TXT('Заполните путь начала, пути окончания и таблицу отцепов', 'Fill in the start track, destination tracks and the cut table'), 'error', 6000);
 		return;
 	}
 
@@ -2362,16 +2525,16 @@ async function startHumpExtra() {
 		});
 		const data = await response.json().catch(() => null);
 		if (!response.ok) {
-			showRouteBanner((data && data.error) || 'Не удалось начать роспуск', 'error', 10000);
+			showRouteBanner((data && data.error) || TXT('Не удалось начать роспуск', 'Failed to start the hump'), 'error', 10000);
 			await refreshHumpExtraState();
 			return;
 		}
 		if (data)
 			applyHumpExtraState(data);
 		if (humpExtraState && humpExtraState.active)
-			showRouteBanner('Дополнительный роспуск включён', 'ok', 3000);
+			showRouteBanner(TXT('Дополнительный роспуск включён', 'Extra hump started'), 'ok', 3000);
 	} catch (error) {
-		showRouteBanner(`Не удалось начать роспуск: ${error.message}`, 'error', 8000);
+		showRouteBanner(TXT(`Не удалось начать роспуск: ${error.message}`, `Failed to start the hump: ${error.message}`), 'error', 8000);
 	} finally {
 		humpExtraBusy = false;
 		renderHumpExtraPanel();
@@ -2391,14 +2554,14 @@ async function stopHumpExtra() {
 		});
 		const data = await response.json().catch(() => null);
 		if (!response.ok) {
-			showRouteBanner('Не удалось остановить роспуск', 'error', 6000);
+			showRouteBanner(TXT('Не удалось остановить роспуск', 'Failed to stop the hump'), 'error', 6000);
 			return;
 		}
 		if (data)
 			applyHumpExtraState(data);
-		showRouteBanner('Дополнительный роспуск выключен', 'info', 3000);
+		showRouteBanner(TXT('Дополнительный роспуск выключен', 'Extra hump stopped'), 'info', 3000);
 	} catch (error) {
-		showRouteBanner(`Не удалось остановить роспуск: ${error.message}`, 'error', 6000);
+		showRouteBanner(TXT(`Не удалось остановить роспуск: ${error.message}`, `Failed to stop the hump: ${error.message}`), 'error', 6000);
 	} finally {
 		humpExtraBusy = false;
 		renderHumpExtraPanel();
@@ -2553,7 +2716,7 @@ function setKzpAutoOrder() {
 
 const kzpOverlay = document.createElement('div');
 kzpOverlay.id = 'kzpOverlay';
-kzpOverlay.innerHTML = `<div class="kzpOverlayHeader">
+kzpOverlay.innerHTML = TXT(`<div class="kzpOverlayHeader">
 	<span class="kzpOverlayTitle">КЗП — контроль заполнения путей</span>
 	<span class="kzpHeaderActions">
 		<button id="kzpAutoSortButton" type="button" class="kzpAutoSortButton" title="Сортировать 9 → 1">9→1</button>
@@ -2567,8 +2730,25 @@ kzpOverlay.innerHTML = `<div class="kzpOverlayHeader">
 	<div><span class="kzpLegendFree">Фиолетовым</span> — сколько условных вагонов ещё влезет до ближайших вагонов.</div>
 	<div><span class="kzpLegendCars">Жёлтым</span> — вагонов на пути: физических (условных).</div>
 	<div><span class="kzpLegendTotal">Серым</span> — сколько условных вагонов всего может уместиться на путь.</div>
+	<div><span class="kzpLegendCapacityLeft">Зеленым</span> — сколько всего условных вагонов влезет на путь без учета расцепов.</div>
 </div>
-<div id="kzpFooter" class="kzpFooter"></div>`;
+<div id="kzpFooter" class="kzpFooter"></div>`, `<div class="kzpOverlayHeader">
+	<span class="kzpOverlayTitle">KZP — track occupancy control</span>
+	<span class="kzpHeaderActions">
+		<button id="kzpAutoSortButton" type="button" class="kzpAutoSortButton" title="Sort 9 → 1">9→1</button>
+		<button id="kzpCloseButton" type="button" class="kzpCloseButton" title="Close">×</button>
+	</span>
+</div>
+<div id="kzpSource" class="kzpSource"></div>
+<div id="kzpHint" class="kzpHint"></div>
+<div id="kzpGraph" class="kzpGraph"></div>
+<div class="kzpLegend">
+	<div><span class="kzpLegendFree">Purple</span> — how many conditional cars still fit before the nearest cars.</div>
+	<div><span class="kzpLegendCars">Yellow</span> — cars on the track: physical (conditional).</div>
+	<div><span class="kzpLegendTotal">Grey</span> — total conditional cars that fit on the track.</div>
+	<div><span class="kzpLegendCapacityLeft">Green</span> — total conditional cars that fit on the track without uncoupling.</div>
+</div>
+<div id="kzpFooter" class="kzpFooter"></div>`);
 kzpOverlay.style.display = 'none';
 document.body.appendChild(kzpOverlay);
 
@@ -2701,7 +2881,7 @@ function kzpTrackData(trackId) {
 		if (carTrackId !== null && carTrackId !== trackId)
 			continue;
 		const projection = kzpProject(car.position, oriented);
-		if (projection === null || (carTrackId === null && projection.distance > 4))
+		if (projection === null || (carTrackId === null && projection.distance > 1.5))
 			continue;
 
 		const length = Number(car.length) || 0;
@@ -2736,7 +2916,7 @@ function kzpTrackData(trackId) {
 	const standard = Math.max(1, standardCarLength);
 	const freeCars = Math.floor(free / standard);
 	const totalCapacity = Math.floor(total / standard);
-	const conditionalCars = Math.round(totalCarLength / standard);
+	const conditionalCars = Math.ceil(totalCarLength / standard);
 
 	return {
 		trackId: trackId,
@@ -2768,9 +2948,9 @@ function renderKzp() {
 	graph.innerHTML = '';
 	if (source !== null) {
 		const base = start
-			? `Отсчёт от начала пути ${trackDisplayName(start)} · путей: ${destinations.length}`
-			: `Путь начала не выбран · путей: ${destinations.length}`;
-		source.textContent = `${base} · ${kzpAutoOrder ? '9→1' : 'вручную'}`;
+			? TXT(`Отсчёт от начала пути ${trackDisplayName(start)} · путей: ${destinations.length}`, `Counted from the start track ${trackDisplayName(start)} · tracks: ${destinations.length}`)
+			: TXT(`Путь начала не выбран · путей: ${destinations.length}`, `Start track not selected · tracks: ${destinations.length}`);
+		source.textContent = TXT(`${base} · ${kzpAutoOrder ? '9→1' : 'вручную'}`, `${base} · ${kzpAutoOrder ? '9→1' : 'manual'}`);
 	}
 	const autoButton = document.getElementById('kzpAutoSortButton');
 	if (autoButton !== null)
@@ -2779,7 +2959,7 @@ function renderKzp() {
 	if (destinations.length === 0) {
 		if (hint !== null) {
 			hint.style.display = 'block';
-			hint.textContent = 'Добавьте пути в блоке «Расформирование (основное)» → «Пути для расформирования». КЗП работает по этим путям.';
+			hint.textContent = TXT('Добавьте пути в блоке «Расформирование (основное)» → «Пути для расформирования». КЗП работает по этим путям.', 'Add tracks in "Hump (main)" → "Destination tracks". KZP uses these tracks.');
 		}
 		if (footer !== null)
 			footer.textContent = '';
@@ -2799,7 +2979,7 @@ function renderKzp() {
 	if (rows.length === 0) {
 		if (hint !== null) {
 			hint.style.display = 'block';
-			hint.textContent = 'Пути ещё не загружены. Подождите загрузку карты.';
+			hint.textContent = TXT('Пути ещё не загружены. Подождите загрузку карты.', 'Tracks are not loaded yet. Wait for the map to load.');
 		}
 		return;
 	}
@@ -2807,7 +2987,7 @@ function renderKzp() {
 	for (const row of rows) {
 		const item = document.createElement('div');
 		item.className = 'kzpItem';
-		item.title = `Свободно ${row.freeCars} усл. · на пути ${row.count} физ. (${row.conditionalCars} усл.) · всего ${row.totalCapacity} усл.`;
+		item.title = TXT(`Свободно ${row.freeCars} усл. до ближайшего вагона · на пути ${row.count} физ. (${row.conditionalCars} усл.) · влезет ещё ${Math.max(0, row.totalCapacity - row.conditionalCars)} усл. · всего ${row.totalCapacity} усл.`, `Free ${row.freeCars} cond. to the nearest car · on track ${row.count} cars (${row.conditionalCars} cond.) · fits ${Math.max(0, row.totalCapacity - row.conditionalCars)} more cond. · total ${row.totalCapacity} cond.`);
 		item.addEventListener('click', () => {
 			const coords = trackCoordinates.get(row.trackId);
 			if (Array.isArray(coords) && coords.length >= 2)
@@ -2837,11 +3017,17 @@ function renderKzp() {
 
 		const count = document.createElement('span');
 		count.className = 'kzpCars';
-		count.textContent = `${row.count} (${row.conditionalCars} усл.)`;
+		count.textContent = TXT(`${row.count} (${row.conditionalCars} усл.)`, `${row.count} (${row.conditionalCars} cond.)`);
 
 		const capacity = document.createElement('span');
 		capacity.className = 'kzpCapacity';
 		capacity.textContent = row.totalCapacity;
+
+		// How many conditional cars still fit on the track if the gaps between
+		// the standing cars are used too: total capacity minus what is on the track.
+		const capacityLeft = document.createElement('span');
+		capacityLeft.className = 'kzpCapacityLeft';
+		capacityLeft.textContent = Math.max(0, row.totalCapacity - row.conditionalCars);
 
 		const move = document.createElement('span');
 		move.className = 'kzpMove';
@@ -2849,7 +3035,7 @@ function renderKzp() {
 		up.type = 'button';
 		up.className = 'kzpMoveButton';
 		up.textContent = '▲';
-		up.title = 'Переместить выше';
+		up.title = TXT('Переместить выше', 'Move up');
 		up.addEventListener('click', event => {
 			event.stopPropagation();
 			moveKzpTrack(row.trackId, -1);
@@ -2858,19 +3044,19 @@ function renderKzp() {
 		down.type = 'button';
 		down.className = 'kzpMoveButton';
 		down.textContent = '▼';
-		down.title = 'Переместить ниже';
+		down.title = TXT('Переместить ниже', 'Move down');
 		down.addEventListener('click', event => {
 			event.stopPropagation();
 			moveKzpTrack(row.trackId, 1);
 		});
 		move.append(up, down);
 
-		item.append(name, free, barWrap, count, capacity, move);
+		item.append(name, free, barWrap, capacityLeft, count, capacity, move);
 		graph.appendChild(item);
 	}
 
 	if (footer !== null)
-		footer.textContent = 'Пути берутся из «Расформирования (основное)».';
+		footer.textContent = TXT('Пути берутся из «Расформирования (основное)».', 'Tracks come from "Hump (main)".');
 }
 
 function loadHumpAutoSettings() {
@@ -2999,7 +3185,7 @@ function renderHumpAutoTable() {
 		const cell = document.createElement('td');
 		cell.colSpan = 4;
 		cell.className = 'humpAutoEmpty';
-		cell.textContent = 'Нажмите «Выбрать поезд» и кликните по вагону состава';
+		cell.textContent = TXT('Нажмите «Выбрать поезд» и кликните по вагону состава', 'Press "Select train" and click a car of the train');
 		row.appendChild(cell);
 		body.appendChild(row);
 		return;
@@ -3025,7 +3211,7 @@ function renderHumpAutoTable() {
 		const countCell = document.createElement('td');
 		const conditionalCars = cut.conditionalCars;
 		countCell.textContent = (conditionalCars !== null && conditionalCars !== undefined && conditionalCars !== '')
-			? `${cut.carsCount} (${conditionalCars} усл.)`
+			? TXT(`${cut.carsCount} (${conditionalCars} усл.)`, `${cut.carsCount} (${conditionalCars} cond.)`)
 			: cut.carsCount;
 
 		const destinationCell = document.createElement('td');
@@ -3038,7 +3224,7 @@ function renderHumpAutoTable() {
 			&& humpActiveCuts().some(item => item.id === cut.id);
 		if (canSelect) {
 			row.classList.add('humpCutSelectable');
-			row.title = 'Сделать текущим';
+			row.title = TXT('Сделать текущим', 'Make current');
 			row.addEventListener('click', () => selectHumpCut(cut.id, false));
 		}
 		body.appendChild(row);
@@ -3067,7 +3253,7 @@ function refreshHumpAutoCuts() {
 			number: index + 1,
 			destination: cut.destination,
 			carsCount: cut.cars.length,
-			conditionalCars: Math.round(length / standardCarLength),
+			conditionalCars: Math.ceil(length / standardCarLength),
 			cars: cut.cars,
 			mark: marks[cut.destination] || '',
 			track: humpStationPaths[cut.destination] || '',
@@ -3086,7 +3272,7 @@ function setHumpMode(mode) {
 async function prepareTrain(carId) {
 	const carData = allCarData.get(carId);
 	if (!carData || !carData.guid) {
-		showRouteBanner('Не удалось определить вагон', 'error', 5000);
+		showRouteBanner(TXT('Не удалось определить вагон', 'Failed to identify the car'), 'error', 5000);
 		return;
 	}
 
@@ -3097,11 +3283,11 @@ async function prepareTrain(carId) {
 		const response = await fetch(url, { method: 'POST' });
 		const data = await response.json().catch(() => null);
 		if (!response.ok || (data && data.error))
-			throw new Error((data && data.error) || `Не удалось подготовить состав (${response.status})`);
+			throw new Error((data && data.error) || TXT(`Не удалось подготовить состав (${response.status})`, `Failed to prepare the train (${response.status})`));
 		showRouteBanner(
-			`Состав подготовлен: ${data.cars} ваг., рукавов ${data.hoses}, тормозов ${data.brakes}.` +
-			(data.locomotives > 0 ? ' Локомотив оставлен заторможенным.' : '') +
-			' Расцепляйте отцепы вручную.',
+			TXT(`Состав подготовлен: ${data.cars} ваг., рукавов ${data.hoses}, тормозов ${data.brakes}.`, `Train prepared: ${data.cars} cars, ${data.hoses} hoses, ${data.brakes} brakes.`) +
+			(data.locomotives > 0 ? TXT(' Локомотив оставлен заторможенным.', ' The locomotive brakes are kept applied.') : '') +
+			TXT(' Расцепляйте отцепы вручную.', ' Uncouple cuts manually.'),
 			'ok', 7000);
 	} catch (error) {
 		showRouteBanner(error.message, 'error', 7000);
@@ -3131,8 +3317,8 @@ function setHumpPrepareMode(enabled) {
 	updateRouteCursor();
 	if (enabled) {
 		showRouteBanner(
-			'Кликните по вагону или локомотиву, чтобы перекрыть рукава и отпустить тормоза' +
-			'<span class="routeBanner-hint">Esc — отмена</span>',
+			TXT('Кликните по вагону или локомотиву, чтобы перекрыть рукава и отпустить тормоза', 'Click a car or locomotive to close the hoses and release the brakes') +
+			TXT('<span class="routeBanner-hint">Esc — отмена</span>', '<span class="routeBanner-hint">Esc — cancel</span>'),
 			'info', 0);
 	} else {
 		hideRouteBanner();
@@ -3159,8 +3345,8 @@ function setHumpTrainPickMode(enabled) {
 	updateRouteCursor();
 	if (enabled) {
 		showRouteBanner(
-			'Кликните по вагону состава, который нужно расформировать' +
-			'<span class="routeBanner-hint">Esc — отмена</span>',
+			TXT('Кликните по вагону состава, который нужно расформировать', 'Click a car of the train to hump') +
+			TXT('<span class="routeBanner-hint">Esc — отмена</span>', '<span class="routeBanner-hint">Esc — cancel</span>'),
 			'info', 0);
 	} else {
 		hideRouteBanner();
@@ -3170,7 +3356,7 @@ function setHumpTrainPickMode(enabled) {
 async function selectHumpTrain(carId) {
 	const carData = allCarData.get(carId);
 	if (!carData || !carData.guid) {
-		showRouteBanner('Не удалось определить вагон', 'error', 5000);
+		showRouteBanner(TXT('Не удалось определить вагон', 'Failed to identify the car'), 'error', 5000);
 		return;
 	}
 
@@ -3185,7 +3371,7 @@ async function selectHumpTrain(carId) {
 
 		const response = await fetch(url);
 		if (!response.ok)
-			throw new Error(`Не удалось прочитать состав (${response.status})`);
+			throw new Error(TXT(`Не удалось прочитать состав (${response.status})`, `Failed to read the train (${response.status})`));
 		const data = await response.json();
 		if (data && data.error)
 			throw new Error(data.error);
@@ -3193,7 +3379,7 @@ async function selectHumpTrain(carId) {
 		humpAutoReversed = false;
 		refreshHumpAutoCuts();
 		renderHumpPanel();
-		showRouteBanner(`Состав считан: ${humpAutoCars.length} ваг., ${humpAutoCuts.length} отцепов`, 'ok', 5000);
+		showRouteBanner(TXT(`Состав считан: ${humpAutoCars.length} ваг., ${humpAutoCuts.length} отцепов`, `Train read: ${humpAutoCars.length} cars, ${humpAutoCuts.length} cuts`), 'ok', 5000);
 	} catch (error) {
 		showRouteBanner(error.message, 'error', 7000);
 	}
@@ -3365,7 +3551,7 @@ try {
 sidebar.addPanel({
 	id: 'routeShiftTab',
 	tab: '<i class="fas fa-route"></i>',
-	title: 'Установка маршрута (shift)',
+	title: TXT('Установка маршрута (shift)', 'Route mode (Shift)'),
 	button: toggleRouteShiftMode,
 });
 
@@ -3373,7 +3559,7 @@ sidebar.addPanel({
 sidebar.addPanel({
 	id: 'handbrakeTab',
 	tab: '<i class="fas fa-stop-circle"></i>',
-	title: 'Ручной тормоз (ctrl)',
+	title: TXT('Ручной тормоз (ctrl)', 'Handbrake (Ctrl)'),
 	button: toggleHandbrakeMode,
 });
 
@@ -3382,8 +3568,8 @@ sidebar.addPanel({
 sidebar.addPanel({
 	id: 'trainInfoTab',
 	tab: '<i class="fas fa-info-circle"></i>',
-	title: 'Информация о поезде',
-	pane: `<div id="trainInfoPane">
+	title: TXT('Информация о поезде', 'Train info'),
+	pane: TXT(`<div id="trainInfoPane">
 		<button id="trainInfoCalculateButton" type="button">Рассчитать</button>
 		<div id="trainInfoHint">Нажмите «Рассчитать», затем выберите вагон на карте. Локомотивы не учитываются.</div>
 		<label id="trainInfoConditionalLabel"><input id="trainInfoConditionalToggle" type="checkbox"> Считать условную длину</label>
@@ -3391,7 +3577,15 @@ sidebar.addPanel({
 			<thead><tr><th>Назн</th><th>Кол-во в.</th><th>Масса</th><th id="trainInfoLengthHeader">Длина</th><th>Стоим.</th></tr></thead>
 			<tbody id="trainInfoTableBody"></tbody>
 		</table>
-	</div>`,
+	</div>`, `<div id="trainInfoPane">
+		<button id="trainInfoCalculateButton" type="button">Calculate</button>
+		<div id="trainInfoHint">Press "Calculate", then pick a car on the map. Locomotives are not counted.</div>
+		<label id="trainInfoConditionalLabel"><input id="trainInfoConditionalToggle" type="checkbox"> Show conditional length</label>
+		<table id="trainInfoTable">
+			<thead><tr><th>Dest</th><th>Cars</th><th>Mass</th><th id="trainInfoLengthHeader">Length</th><th>Value</th></tr></thead>
+			<tbody id="trainInfoTableBody"></tbody>
+		</table>
+	</div>`),
 });
 
 const routeShiftTabLink = document.querySelector('.leaflet-sidebar-tabs a[href="#routeShiftTab"]');
@@ -3471,7 +3665,7 @@ function destinationSettingsPayload() {
 function resetPendingDestinationDelete() {
 	clearTimeout(pendingDeleteTimer);
 	if (pendingDeleteButton !== null) {
-		pendingDeleteButton.textContent = 'Удалить';
+		pendingDeleteButton.textContent = TXT('Удалить', 'Delete');
 		pendingDeleteButton.classList.remove('destinationDeleteArmed');
 	}
 	pendingDeleteName = null;
@@ -3488,7 +3682,7 @@ function handleDestinationDeleteClick(name, button) {
 	resetPendingDestinationDelete();
 	pendingDeleteName = name;
 	pendingDeleteButton = button;
-	button.textContent = 'Уверены?';
+	button.textContent = TXT('Уверены?', 'Are you sure?');
 	button.classList.add('destinationDeleteArmed');
 	pendingDeleteTimer = setTimeout(resetPendingDestinationDelete, 4000);
 }
@@ -3500,10 +3694,10 @@ function deleteDestinationFile(name) {
 	fetch(url, { method: 'POST' })
 		.then(response => {
 			if (response.status === 403)
-				throw new Error('Недостаточно прав: нужно право переключения стрелок');
+				throw new Error(TXT('Недостаточно прав: нужно право переключения стрелок', 'Insufficient permissions: junction switching is required'));
 			if (!response.ok)
-				throw new Error(`Не удалось удалить файл (${response.status})`);
-			showRouteBanner(`Файл <b>${name}</b> удалён`, 'ok', 3500);
+				throw new Error(TXT(`Не удалось удалить файл (${response.status})`, `Failed to delete the file (${response.status})`));
+			showRouteBanner(TXT(`Файл <b>${name}</b> удалён`, `File <b>${name}</b> deleted`), 'ok', 3500);
 			return loadDestinationFiles();
 		})
 		.catch(error => showRouteBanner(error.message, 'error', 6000));
@@ -3518,7 +3712,7 @@ function renderDestinationFiles() {
 	if (destinationFiles.length === 0) {
 		const empty = document.createElement('div');
 		empty.className = 'destinationFileEmpty';
-		empty.textContent = 'Пока нет сохранённых разметок';
+		empty.textContent = TXT('Пока нет сохранённых разметок', 'No saved markings yet');
 		container.appendChild(empty);
 		return;
 	}
@@ -3535,13 +3729,13 @@ function renderDestinationFiles() {
 		const copyButton = document.createElement('button');
 		copyButton.type = 'button';
 		copyButton.className = 'destinationFileButton';
-		copyButton.textContent = 'Скопировать';
+		copyButton.textContent = TXT('Скопировать', 'Copy');
 		copyButton.addEventListener('click', () => copyDestinationFile(file.name));
 
 		const deleteButton = document.createElement('button');
 		deleteButton.type = 'button';
 		deleteButton.className = 'destinationFileButton destinationDeleteButton';
-		deleteButton.textContent = 'Удалить';
+		deleteButton.textContent = TXT('Удалить', 'Delete');
 		deleteButton.addEventListener('click', () => handleDestinationDeleteClick(file.name, deleteButton));
 
 		row.append(name, copyButton, deleteButton);
@@ -3553,7 +3747,7 @@ function loadDestinationFiles() {
 	return fetch(new URL('/destination/files', location))
 		.then(response => {
 			if (!response.ok)
-				throw new Error(`Не удалось получить список файлов (${response.status})`);
+				throw new Error(TXT(`Не удалось получить список файлов (${response.status})`, `Failed to get the file list (${response.status})`));
 			return response.json();
 		})
 		.then(files => {
@@ -3588,15 +3782,15 @@ function saveDestinationFile() {
 	})
 		.then(async response => {
 			if (response.status === 403)
-				throw new Error('Недостаточно прав: нужно право переключения стрелок');
+				throw new Error(TXT('Недостаточно прав: нужно право переключения стрелок', 'Insufficient permissions: junction switching is required'));
 			if (response.status === 409)
-				throw new Error('Файл с таким названием уже есть — удалите его или введите другое');
+				throw new Error(TXT('Файл с таким названием уже есть — удалите его или введите другое', 'A file with this name already exists — delete it or enter another name'));
 			if (!response.ok)
-				throw new Error(`Не удалось сохранить разметку (${response.status})`);
+				throw new Error(TXT(`Не удалось сохранить разметку (${response.status})`, `Failed to save the marking (${response.status})`));
 			const data = await response.json();
 			if (nameInput !== null)
 				nameInput.value = '';
-			showRouteBanner(`Разметка сохранена: <b>${data.name}</b>`, 'ok', 4000);
+			showRouteBanner(TXT(`Разметка сохранена: <b>${data.name}</b>`, `Marking saved: <b>${data.name}</b>`), 'ok', 4000);
 			return loadDestinationFiles();
 		})
 		.catch(error => showRouteBanner(error.message, 'error', 6000))
@@ -3613,12 +3807,12 @@ function copyDestinationFile(name) {
 	fetch(url)
 		.then(response => {
 			if (!response.ok)
-				throw new Error(`Не удалось прочитать файл (${response.status})`);
+				throw new Error(TXT(`Не удалось прочитать файл (${response.status})`, `Failed to read the file (${response.status})`));
 			return response.json();
 		})
 		.then(data => {
 			if (!data || typeof data !== 'object' || Array.isArray(data))
-				throw new Error('Некорректный файл разметки');
+				throw new Error(TXT('Некорректный файл разметки', 'Invalid marking file'));
 
 			const marks = {};
 			if (data.marks && typeof data.marks === 'object') {
@@ -3664,7 +3858,7 @@ function copyDestinationFile(name) {
 			renderDestinationTable();
 			refreshAllDestinationMarks();
 			renderHumpPanel();
-			showRouteBanner(`Разметка загружена из <b>${name}</b>`, 'ok', 4000);
+			showRouteBanner(TXT(`Разметка загружена из <b>${name}</b>`, `Marking loaded from <b>${name}</b>`), 'ok', 4000);
 		})
 		.catch(error => showRouteBanner(error.message, 'error', 6000));
 }
@@ -3752,7 +3946,7 @@ function renderDestinationTable() {
 		removeButton.type = 'button';
 		removeButton.classList.add('destinationRemoveButton');
 		removeButton.textContent = '×';
-		removeButton.title = 'Удалить станцию';
+		removeButton.title = TXT('Удалить станцию', 'Delete station');
 		removeButton.addEventListener('click', () => removeCustomStation(name));
 		nameCell.appendChild(removeButton);
 
@@ -3900,8 +4094,8 @@ function setTrainInfoMode(enabled) {
 	const hint = document.getElementById('trainInfoHint');
 	if (hint !== null) {
 		hint.textContent = enabled
-			? 'Кликните по вагону на карте, чтобы рассчитать состав.'
-			: 'Нажмите «Рассчитать», затем выберите вагон на карте. Локомотивы не учитываются.';
+			? TXT('Кликните по вагону на карте, чтобы рассчитать состав.', 'Click a car on the map to calculate the train.')
+			: TXT('Нажмите «Рассчитать», затем выберите вагон на карте. Локомотивы не учитываются.', 'Press "Calculate", then pick a car on the map. Locomotives are not counted.');
 	}
 
 	if (enabled) {
@@ -3962,7 +4156,7 @@ function renderTrainInfo(data) {
 
 	const lengthHeader = document.getElementById('trainInfoLengthHeader');
 	if (lengthHeader !== null)
-		lengthHeader.textContent = trainInfoConditional ? 'Длина, усл.' : 'Длина';
+		lengthHeader.textContent = trainInfoConditional ? TXT('Длина, усл.', 'Length, cond.') : TXT('Длина', 'Length');
 
 	const rows = data && Array.isArray(data.rows) ? data.rows : [];
 	for (const row of rows)
@@ -3971,11 +4165,11 @@ function renderTrainInfo(data) {
 	const totals = data && data.totals
 		? data.totals
 		: { count: 0, mass: 0, length: 0, value: 0 };
-	appendTrainInfoRow(body, 'Итог', totals.count, totals.mass, totals.length, totals.value, 'trainInfoTotalRow');
+	appendTrainInfoRow(body, TXT('Итог', 'Total'), totals.count, totals.mass, totals.length, totals.value, 'trainInfoTotalRow');
 
 	const hint = document.getElementById('trainInfoHint');
 	if (hint !== null)
-		hint.textContent = 'Состав рассчитан. Кликните по другому вагону, чтобы обновить таблицу.';
+		hint.textContent = TXT('Состав рассчитан. Кликните по другому вагону, чтобы обновить таблицу.', 'Train calculated. Click another car to update the table.');
 }
 
 function calculateTrainInfo(carId) {
@@ -3992,7 +4186,7 @@ function calculateTrainInfo(carId) {
 	fetch(url)
 		.then(response => {
 			if (!response.ok)
-				throw new Error(`Не удалось рассчитать состав (${response.status})`);
+				throw new Error(TXT(`Не удалось рассчитать состав (${response.status})`, `Failed to calculate the train (${response.status})`));
 			return response.json();
 		})
 		.then(data => {
@@ -4147,8 +4341,8 @@ function toggleRouteShiftMode() {
 	setRouteShiftMode(enabled);
 	if (enabled) {
 		showRouteBanner(
-			'Режим установки маршрутов "Shift" включён — выберите точку А и точку Б.' +
-			'<span class="routeBanner-hint">Escape — отмена</span>',
+			TXT('Режим установки маршрутов "Shift" включён — выберите точку А и точку Б.', 'Route mode (Shift) is on — select point A and point B.') +
+			TXT('<span class="routeBanner-hint">Escape — отмена</span>', '<span class="routeBanner-hint">Escape — cancel</span>'),
 			'info', 0);
 	} else {
 		// Turning the mode off also removes any route highlight.
@@ -4175,8 +4369,8 @@ function toggleHandbrakeMode() {
 	updateRouteCursor();
 	if (handbrakeMode) {
 		showRouteBanner(
-			'Режим установки ручного тормоза (Ctrl) включён — нажмите на вагон, чтобы затянуть/отпустить ручной тормоз.' +
-			'<span class="routeBanner-hint">Escape — отмена</span>',
+			TXT('Режим установки ручного тормоза (Ctrl) включён — нажмите на вагон, чтобы затянуть/отпустить ручной тормоз.', 'Handbrake mode (Ctrl) is on — click a car to apply/release its handbrake.') +
+			TXT('<span class="routeBanner-hint">Escape — отмена</span>', '<span class="routeBanner-hint">Escape — cancel</span>'),
 			'info', 0);
 	} else {
 		hideRouteBanner();
@@ -4203,7 +4397,7 @@ function updateCarSpeedTooltip(carId, e) {
 		return;
 	}
 	const speed = typeof carData.speed === 'number' ? carData.speed : 0;
-	const speedText = `${carId} · ${speed.toFixed(1)} км/ч`;
+	const speedText = TXT(`${carId} · ${speed.toFixed(1)} км/ч`, `${carId} · ${speed.toFixed(1)} km/h`);
 	const destinationTrack = destinationTrackForCar(carId);
 	const destinationStation = carData.destinationYardId
 		|| (destinationTrack ? destinationTrack.split('-')[0] : null);
@@ -4298,12 +4492,12 @@ function toggleCarHandbrake(carId) {
 				throw new Error(`HTTP ${response.status}`);
 			const data = await response.json();
 			showRouteBanner(
-				`Ручной тормоз ${data.applied ? 'зажат' : 'отпущен'}: <b>${carId}</b>`,
+				TXT(`Ручной тормоз ${data.applied ? 'зажат' : 'отпущен'}: <b>${carId}</b>`, `Handbrake ${data.applied ? 'applied' : 'released'}: <b>${carId}</b>`),
 				data.applied ? 'ok' : 'info', 3000);
 		})
 		.catch(error => {
 			console.error(`Failed to toggle handbrake for ${carId}:`, error);
-			showRouteBanner(`Не удалось переключить ручной тормоз <b>${carId}</b>: ${error.message}`, 'error', 6000);
+			showRouteBanner(TXT(`Не удалось переключить ручной тормоз <b>${carId}</b>: ${error.message}`, `Failed to toggle the handbrake of <b>${carId}</b>: ${error.message}`), 'error', 6000);
 		});
 }
 
@@ -5075,6 +5269,11 @@ const svgPixelsPerMeter = carWidthPx / 3;
 
 const allCarData = new Map();
 const carMarkers = new Map();
+// Rendered car positions. The server sends positions at ~10 Hz; the map eases
+// each marker towards the newest position so movement stays smooth.
+const carRenderPositions = new Map();
+let carAnimationHandle = null;
+let carAnimationTime = 0;
 const carHtmlCache = new Map();
 // car highlighted on the map after being clicked/followed
 let selectedCarId = null;
@@ -5200,13 +5399,23 @@ function updateCarMarker(carId) {
 	if (!marker)
 		return;
 	const carData = allCarData.get(carId);
-	marker.setBounds(getCarOverlayBounds(carId, carData));
-	marker.setRotationAngle(carData.rotation - 90);
+	if (!carData)
+		return;
+
+	if (!carRenderPositions.has(carId)) {
+		carRenderPositions.set(carId, {
+			lat: carData.position[0],
+			lon: carData.position[1],
+			rotation: carData.rotation,
+		});
+		marker.setBounds(getCarOverlayBounds(carId, carData));
+		marker.setRotationAngle(carData.rotation - 90);
+	}
 
 	// Replacing innerHTML on every position update removes the element the
 	// pointer is currently over. Moving cars then swallow every other click
 	// (especially in handbrake mode). Only rebuild the SVG when the rendered
-	// content actually changed; position/rotation are updated above.
+	// content actually changed; position/rotation are handled by the animation.
 	const html = createCarShape(carId, carData) + createCarLabel(carId, carData);
 	const element = marker.getElement();
 	if (carHtmlCache.get(carId) !== html || element.childElementCount === 0) {
@@ -5214,10 +5423,67 @@ function updateCarMarker(carId) {
 		carHtmlCache.set(carId, html);
 	}
 	updateCarColor(carId);
+	startCarAnimation();
+}
+
+function startCarAnimation() {
+	if (carAnimationHandle !== null)
+		return;
+	carAnimationTime = performance.now();
+	carAnimationHandle = requestAnimationFrame(animateCars);
+}
+
+// Eases every marker towards its newest server position. The loop stops as
+// soon as every car is at its target, so idle maps cost nothing.
+function animateCars(now) {
+	carAnimationHandle = null;
+	const dt = Math.min(0.25, Math.max(0.001, (now - carAnimationTime) / 1000));
+	carAnimationTime = now;
+	const k = 1 - Math.exp(-dt / 0.12);
+	let active = false;
+
+	for (const [carId, marker] of carMarkers) {
+		const carData = allCarData.get(carId);
+		const rendered = carRenderPositions.get(carId);
+		if (!carData || !rendered)
+			continue;
+
+		const targetLat = carData.position[0];
+		const targetLon = carData.position[1];
+		const dLat = targetLat - rendered.lat;
+		const dLon = targetLon - rendered.lon;
+		const targetRotation = carData.rotation;
+		const dRot = ((targetRotation - rendered.rotation + 540) % 360) - 180;
+
+		if (Math.abs(dLat) < 1e-7 && Math.abs(dLon) < 1e-7 && Math.abs(dRot) < 0.05)
+			continue;
+
+		rendered.lat += dLat * k;
+		rendered.lon += dLon * k;
+		rendered.rotation += dRot * k;
+
+		const closeToTarget = Math.abs(targetLat - rendered.lat) < 1e-7
+			&& Math.abs(targetLon - rendered.lon) < 1e-7
+			&& Math.abs(dRot) < 0.05;
+		if (closeToTarget) {
+			rendered.lat = targetLat;
+			rendered.lon = targetLon;
+			rendered.rotation = targetRotation;
+		} else {
+			active = true;
+		}
+
+		marker.setBounds(getCarOverlayBounds(carId, carData));
+		marker.setRotationAngle(rendered.rotation - 90);
+	}
+
+	if (active)
+		carAnimationHandle = requestAnimationFrame(animateCars);
 }
 
 function getCarOverlayBounds(carId, carData) {
-	const position = carData.position;
+	const rendered = carRenderPositions.get(carId);
+	const position = rendered ? [rendered.lat, rendered.lon] : carData.position;
 	// If this is a selected loco, apply zoom-based scaling factor to make it more visible
 	// We dont need to check if it's a loco here because only locos can (should) be in selectedLocos, so non-locos will always have a factor of 1
 	const factor = selectedLocos.has(carId) ? scaleMarkerFactor : 1;
@@ -5296,6 +5562,7 @@ function removeCar(carId) {
 		carMarkers.delete(carId);
 	}
 	carHtmlCache.delete(carId);
+	carRenderPositions.delete(carId);
 	allCarData.delete(carId);
 }
 
@@ -5611,26 +5878,26 @@ function showDefaultSuggestions() {
 		.filter(item => item !== null)
 		.slice(0, 8);
 	if (recentItems.length > 0) {
-		appendSearchSection('Недавние');
+		appendSearchSection(TXT('Недавние', 'Recent'));
 		for (const item of recentItems)
 			appendSearchItem(item.label, item.go, false);
 	}
 
 	if (stationValidators.length > 0) {
-		appendSearchSection('Валидаторы станций');
+		appendSearchSection(TXT('Валидаторы станций', 'Station validators'));
 		for (const validator of stationValidators)
 			appendSearchItem(validatorDisplayLabel(validator), () => focusValidator(validator), false);
 	}
 
 	if (playerMarkers.size > 0) {
-		appendSearchSection('Игроки');
+		appendSearchSection(TXT('Игроки', 'Players'));
 		const playerIds = Array.from(playerMarkers.keys()).sort((a, b) => a.localeCompare(b));
 		for (const playerId of playerIds)
 			appendSearchItem(playerDisplayLabel(playerId), () => focusPlayer(playerId), false);
 	}
 
 	if (resultsList.childElementCount === 0)
-		appendSearchSection('Нет данных');
+		appendSearchSection(TXT('Нет данных', 'No data'));
 }
 
 function buildSuggestions(query) {
@@ -5644,7 +5911,7 @@ function buildSuggestions(query) {
 		appendSearchItem(result.label, result.go, true);
 	}
 	if (resultsList.childElementCount === 0)
-		appendSearchSection('Ничего не найдено');
+		appendSearchSection(TXT('Ничего не найдено', 'Nothing found'));
 }
 
 input.addEventListener('input', () => buildSuggestions(input.value));

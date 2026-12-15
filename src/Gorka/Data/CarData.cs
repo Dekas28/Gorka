@@ -41,6 +41,25 @@ namespace DvMod.Gorka
             && trainCar.brakeSystem.hasHandbrake
             && trainCar.brakeSystem.handbrakePosition > 0.01f;
 
+        /// <summary>
+        /// Track under the car. The game sometimes reports a null CurrentTrack
+        /// (seen in multiplayer), so the bogie tracks are used as a fallback.
+        /// </summary>
+        public static string? ResolveTrackId(TrainCar trainCar)
+        {
+            var logicCar = trainCar?.logicCar;
+            if (logicCar == null)
+                return null;
+            string? id = logicCar.CurrentTrack?.ID?.ToString();
+            if (!string.IsNullOrEmpty(id))
+                return id;
+            id = logicCar.RearBogieTrack?.ID?.ToString();
+            if (!string.IsNullOrEmpty(id))
+                return id;
+            id = logicCar.FrontBogieTrack?.ID?.ToString();
+            return string.IsNullOrEmpty(id) ? null : id;
+        }
+
         public static CarData From(TrainCar trainCar)
         {
             if (LocoControl.CanBeControlled(trainCar))
@@ -57,7 +76,7 @@ namespace DvMod.Gorka
                 handbrake: IsHandbrakeApplied(trainCar),
                 speed: trainCar.GetForwardSpeed(),
                 trainsetId: trainCar.trainset?.id ?? -1,
-                trackId: trainCar.logicCar?.CurrentTrack?.ID?.ToString());
+                trackId: ResolveTrackId(trainCar));
         }
 
         public virtual JObject ToJson()
@@ -163,7 +182,7 @@ namespace DvMod.Gorka
             handbrake: IsHandbrakeApplied(trainCar),
             speed: trainCar.GetForwardSpeed(),
             trainsetId: trainCar.trainset?.id ?? -1,
-            trackId: trainCar.logicCar?.CurrentTrack?.ID?.ToString())
+            trackId: ResolveTrackId(trainCar))
         {
             ILocomotiveRemoteControl controller = trainCar.GetComponent<ILocomotiveRemoteControl>();
             canCouple = controller.IsCouplerInRange(ExternalCouplingHandler.COUPLING_RANGE);

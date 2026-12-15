@@ -1,13 +1,15 @@
-{
-  "Id": "Gorka",
-  "DisplayName": "Gorka",
-  "Author": "Dekas",
-  "Version": "0.1.11",
-  "AssemblyName": "Gorka.dll",
-  "EntryMethod": "DvMod.Gorka.Main.Load",
-  "HomePage": "https://github.com/Dekas28/Gorka",
-  "Repository": "https://raw.githubusercontent.com/Dekas28/Gorka/main/releases.json",
-  "LoadAfter": [ "PersistentJobsMod" ],
-  "ManagerVersion": "0.27.3",
-  "MultiplayerCompatibility": "Host"
+﻿{
+    "Id":  "Gorka",
+    "DisplayName":  "Gorka",
+    "Author":  "Dekas",
+    "Version":  "0.1.12",
+    "AssemblyName":  "Gorka.dll",
+    "EntryMethod":  "DvMod.Gorka.Main.Load",
+    "HomePage":  "https://github.com/Dekas28/Gorka",
+    "Repository":  "https://raw.githubusercontent.com/Dekas28/Gorka/main/releases.json",
+    "LoadAfter":  [
+                      "PersistentJobsMod"
+                  ],
+    "ManagerVersion":  "0.27.3",
+    "MultiplayerCompatibility":  "All"
 }
