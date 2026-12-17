@@ -22,6 +22,14 @@ namespace DvMod.Gorka
 			Main.Reset();
 			Extra.Reset();
 		}
+
+		/// <summary>True when a running, non-paused hump has reserved this switch.</summary>
+		public static bool IsJunctionReserved(string junctionKey)
+		{
+			if (string.IsNullOrEmpty(junctionKey))
+				return false;
+			return Main.ReservesJunction(junctionKey) || Extra.ReservesJunction(junctionKey);
+		}
 	}
 
 	/// <summary>
@@ -39,6 +47,7 @@ namespace DvMod.Gorka
 		private const float TickIntervalSeconds = 0.05f;
 		private const float ClearDebounceSeconds = 0.05f;
 		private const float OwnerGraceSeconds = 30f;
+		private const float OwnerPresenceSeconds = 12f;
 		private const int MaxCuts = 99;
 
 		/// <summary>Session update tag used by this instance.</summary>
@@ -76,6 +85,10 @@ namespace DvMod.Gorka
 			/// <summary>Non-planned cars physically passed the first junction with the cut.</summary>
 			public int PassedCars;
 			public readonly HashSet<string> PassedGuids = new HashSet<string>(StringComparer.Ordinal);
+			/// <summary>Payload explicitly carried a planned GUID list (may be empty).</summary>
+			public bool HasGuids;
+			/// <summary>Payload explicitly carried a planned car count.</summary>
+			public bool HasCars;
 		}
 
 		public sealed class HumpPlan
@@ -133,6 +146,8 @@ namespace DvMod.Gorka
 
 		private HumpPlan plan = new HumpPlan();
 		private bool active;
+		private bool paused;
+		private bool autoMode;
 		private bool finished;
 		private bool activeExitAtIn;
 		private string? lastError;
@@ -148,7 +163,27 @@ namespace DvMod.Gorka
 		private readonly Dictionary<string, CarProgress> progress = new Dictionary<string, CarProgress>(StringComparer.Ordinal);
 		private readonly HashSet<string> releasedGuids = new HashSet<string>(StringComparer.Ordinal);
 		private string owner = string.Empty;
-		private float ownerOfflineSince = -1f;
+		private bool ownerGraceNotified;
+		private int lastOwnerOfflineSecond = -1;
+
+		private sealed class TransferRequest
+		{
+			public string Id = Guid.NewGuid().ToString("N");
+			public string Kind = "request";
+			public string From = string.Empty;
+			public string To = string.Empty;
+
+			public JObject ToJson()
+			{
+				return new JObject(
+					new JProperty("id", Id),
+					new JProperty("kind", Kind),
+					new JProperty("from", From),
+					new JProperty("to", To));
+			}
+		}
+
+		private readonly List<TransferRequest> transferRequests = new List<TransferRequest>();
 		private string firstJunctionKey = string.Empty;
 		private Junction? firstJunction;
 		private bool firstJunctionDirValid;
@@ -157,6 +192,9 @@ namespace DvMod.Gorka
 
 		public bool IsActive => active;
 
+		/// <summary>True while the running hump is paused and switches are manual.</summary>
+		public bool IsPaused => paused;
+
 		/// <summary>Dispatcher who started the current hump (empty when idle).</summary>
 		public string Owner => owner;
 
@@ -164,9 +202,13 @@ namespace DvMod.Gorka
 		public void Reset()
 		{
 			active = false;
+			paused = false;
+			autoMode = false;
 			finished = false;
 			owner = string.Empty;
-			ownerOfflineSince = -1f;
+			ownerGraceNotified = false;
+			lastOwnerOfflineSecond = -1;
+			transferRequests.Clear();
 			plan = new HumpPlan();
 			junctionStates.Clear();
 			releasedQueueCuts.Clear();
@@ -191,9 +233,13 @@ namespace DvMod.Gorka
 				return;
 
 			active = false;
+			paused = false;
+			autoMode = false;
 			finished = true;
 			owner = string.Empty;
-			ownerOfflineSince = -1f;
+			ownerGraceNotified = false;
+			lastOwnerOfflineSecond = -1;
+			transferRequests.Clear();
 			junctionStates.Clear();
 			releasedQueueCuts.Clear();
 			completingCut = null;
@@ -233,8 +279,9 @@ namespace DvMod.Gorka
 				return (true, null);
 			}
 
-			if (!string.Equals(parsed.StartTrackId, plan.StartTrackId, StringComparison.Ordinal)
-				|| !parsed.Destinations.SequenceEqual(plan.Destinations))
+			if (!string.Equals(parsed.StartTrackId, plan.StartTrackId, StringComparison.Ordinal))
+				return (false, Loc.T("Нельзя менять путь начала во время роспуска.", "Cannot change the start track while the hump is running."));
+			if (!paused && !parsed.Destinations.SequenceEqual(plan.Destinations))
 				return (false, Loc.T("Нельзя менять путь начала или пути окончания во время роспуска.", "Cannot change the start track or destination tracks while the hump is running."));
 
 			if (parsed.Cuts.Count == 0)
@@ -243,51 +290,234 @@ namespace DvMod.Gorka
 				return (true, null);
 			}
 
-			if (!string.Equals(parsed.Cuts[0].Id, plan.Cuts[0].Id, StringComparison.Ordinal))
+			bool canReorderAll = paused
+				&& !AnyCutPassedFirstJunction()
+				&& releasedQueueCuts.Count == 0
+				&& completingCut == null;
+			if (!canReorderAll
+				&& (plan.Cuts.Count == 0 || !string.Equals(parsed.Cuts[0].Id, plan.Cuts[0].Id, StringComparison.Ordinal)))
 				return (false, Loc.T("Нельзя удалять или добавлять отцеп перед текущим.", "Cannot add or remove cuts before the current one."));
 
 			EnsureTrackMap();
+			var planById = new Dictionary<string, HumpCut>(StringComparer.Ordinal);
+			foreach (var cut in plan.Cuts)
+				planById[cut.Id] = cut;
 			var newCuts = new List<HumpCut>();
 			for (int i = 0; i < parsed.Cuts.Count; i++)
 			{
 				var incoming = parsed.Cuts[i];
-				var existing = plan.Cuts.FirstOrDefault(c => string.Equals(c.Id, incoming.Id, StringComparison.Ordinal));
-				if (existing == null)
+				if (!planById.TryGetValue(incoming.Id, out var existing))
 				{
-					if (i == 0)
+					if (i == 0 && !canReorderAll)
 						return (false, Loc.T("Текущий отцеп не найден.", "Current cut not found."));
+					if (!ValidateCutTarget(incoming, parsed))
+						return (false, lastError);
 					if (!BuildCutRoute(incoming, activeExitAtIn, out var routeError))
 						return (false, routeError);
+					RefreshCutPlannedMetrics(incoming, incoming.PlannedLength);
 					newCuts.Add(incoming);
 					continue;
 				}
 
-				if (i == 0 && !string.Equals(existing.TargetTrackId, incoming.TargetTrackId, StringComparison.Ordinal))
-					return (false, Loc.T("Нельзя менять путь текущего отцепа.", "Cannot change the current cut's track."));
-
-				if (!string.Equals(existing.TargetTrackId, incoming.TargetTrackId, StringComparison.Ordinal))
+				bool targetChanged = !string.Equals(existing.TargetTrackId, incoming.TargetTrackId, StringComparison.Ordinal);
+				if (targetChanged)
 				{
+					if (!ValidateCutTarget(incoming, parsed))
+						return (false, lastError);
+					bool isCurrent = i == 0 && ReferenceEquals(existing, plan.Cuts[0]);
+					if (isCurrent && !canReorderAll && !(paused && !CutHasLeftStart(existing)))
+						return (false, Loc.T("Нельзя менять путь текущего отцепа.", "Cannot change the current cut's track."));
 					existing.TargetTrackId = incoming.TargetTrackId;
 					existing.Route = null;
 				}
-				existing.Number = incoming.Number;
-				if (existing.Route == null)
+				else if (!ValidateCutTarget(existing, parsed))
 				{
-					if (!BuildCutRoute(existing, activeExitAtIn, out var routeError))
-						return (false, routeError);
+					return (false, lastError);
 				}
+				existing.Number = incoming.Number;
+				if (incoming.HasGuids || incoming.HasCars)
+				{
+					bool changedGuids = incoming.HasGuids && !existing.PlannedGuids.SequenceEqual(incoming.PlannedGuids);
+					bool changedCars = incoming.HasCars && existing.PlannedCars != incoming.PlannedCars;
+					if (incoming.HasGuids)
+						existing.PlannedGuids = new List<string>(incoming.PlannedGuids);
+					if (incoming.HasCars)
+						existing.PlannedCars = incoming.PlannedCars;
+					if (changedGuids || changedCars)
+					{
+						RefreshCutPlannedMetrics(existing, incoming.PlannedLength);
+						existing.Cars.Clear();
+						existing.LastCar = null;
+						existing.WasAssigned = false;
+						existing.CarsCount = 0;
+						existing.PassedCars = 0;
+						existing.PassedGuids.Clear();
+					}
+				}
+				if (!string.IsNullOrEmpty(incoming.Destination))
+					existing.Destination = incoming.Destination;
+				if (existing.Route == null && !BuildCutRoute(existing, activeExitAtIn, out var routeError2))
+					return (false, routeError2);
 				newCuts.Add(existing);
 			}
 
 			plan.Cuts = newCuts;
+			plan.Destinations = parsed.Destinations;
 			progress.Clear();
+			lastError = null;
+			lastHint = null;
+			if (canReorderAll)
+			{
+				releasedQueueCuts.Clear();
+				releasedGuids.Clear();
+				countedStartGuids.Clear();
+				completingCut = null;
+				foreach (var cut in plan.Cuts)
+				{
+					cut.WasReleased = false;
+					cut.Skipped = false;
+					cut.WrongTrack = false;
+					cut.Missed = false;
+					cut.ActualTrack = string.Empty;
+					cut.PassedCars = 0;
+					cut.PassedGuids.Clear();
+					cut.Cars.Clear();
+					cut.LastCar = null;
+					cut.WasAssigned = false;
+					cut.CarsCount = 0;
+				}
+				UpdateFirstJunction();
+				RebuildHumpLog();
+			}
+			else
+			{
+				UpdateFirstJunction();
+				SyncHumpLog();
+			}
 			RebuildJunctionQueues();
-			SyncHumpLog();
 			foreach (var cut in plan.Cuts)
 				Main.Log($"Hump plan updated: cut {cut.Number} -> {cut.TargetTrackId}");
 			Main.Log($"Hump plan updated: {plan.Cuts.Count} cuts remain");
 			Sessions.AddTag(Tag);
 			return (true, null);
+		}
+
+		/// <summary>Validates a cut target against the requested plan and live tracks.</summary>
+		private bool ValidateCutTarget(HumpCut cut, HumpPlan requested)
+		{
+			if (string.IsNullOrEmpty(cut.TargetTrackId))
+			{
+				lastError = Loc.T($"У отцепа {cut.Number} не выбран путь.", $"Cut {cut.Number} has no track assigned.");
+				return false;
+			}
+			if (string.Equals(cut.TargetTrackId, requested.StartTrackId, StringComparison.Ordinal))
+			{
+				lastError = Loc.T($"Отцеп {cut.Number} назначен на путь начала.", $"Cut {cut.Number} is assigned to the start track.");
+				return false;
+			}
+			if (!requested.Destinations.Contains(cut.TargetTrackId))
+			{
+				lastError = Loc.T($"Путь {cut.TargetTrackId} отцепа {cut.Number} отсутствует в списке путей окончания.", $"Track {cut.TargetTrackId} of cut {cut.Number} is not in the destination list.");
+				return false;
+			}
+			if (!tracksById.ContainsKey(cut.TargetTrackId))
+			{
+				lastError = Loc.T($"Путь {cut.TargetTrackId} отцепа {cut.Number} не найден.", $"Track {cut.TargetTrackId} of cut {cut.Number} not found.");
+				return false;
+			}
+			lastError = null;
+			return true;
+		}
+
+		/// <summary>Recomputes the planned length/count of a cut from its GUIDs.</summary>
+		private void RefreshCutPlannedMetrics(HumpCut cut, float fallbackLength)
+		{
+			if (cut.PlannedGuids.Count == 0)
+			{
+				cut.PlannedLength = Math.Max(0f, fallbackLength);
+				return;
+			}
+			var registry = TrainCarRegistry.Instance;
+			float total = 0f;
+			bool any = false;
+			if (registry != null)
+			{
+				foreach (var guid in cut.PlannedGuids)
+				{
+					var car = registry.GetTrainCarByCarGuid(guid);
+					if (car == null)
+						continue;
+					total += car.InterCouplerDistance;
+					any = true;
+				}
+			}
+			cut.PlannedLength = any ? total : Math.Max(0f, fallbackLength);
+			if (cut.PlannedCars <= 0)
+				cut.PlannedCars = cut.PlannedGuids.Count;
+		}
+
+		/// <summary>Refreshes the cached first junction after the plan is edited.</summary>
+		private void UpdateFirstJunction()
+		{
+			firstJunctionKey = plan.Cuts.Count > 0
+				&& plan.Cuts[0].Changes.Count > 0
+				&& plan.Cuts[0].Changes[0].Junction != null
+				? Junctions.JunctionKey(plan.Cuts[0].Changes[0].Junction)
+				: string.Empty;
+			firstJunction = plan.Cuts.Count > 0 && plan.Cuts[0].Changes.Count > 0
+				? plan.Cuts[0].Changes[0].Junction
+				: null;
+			firstJunctionDirValid = false;
+		}
+
+		/// <summary>True when some planned or released car has passed the first junction.</summary>
+		private bool AnyCutPassedFirstJunction()
+		{
+			if (releasedQueueCuts.Count > 0 || countedStartGuids.Count > 0 || releasedGuids.Count > 0)
+				return true;
+			var registry = TrainCarRegistry.Instance;
+			foreach (var cut in plan.Cuts)
+			{
+				if (cut.WasReleased || cut.Skipped)
+					return true;
+				if (cut.PlannedGuids.Count > 0)
+				{
+					if (registry == null)
+						continue;
+					foreach (var guid in cut.PlannedGuids)
+					{
+						var car = registry.GetTrainCarByCarGuid(guid);
+						if (car != null && IsCarPastFirstJunction(car))
+							return true;
+					}
+				}
+				else
+				{
+					foreach (var car in cut.Cars)
+					{
+						if (car != null && IsCarPastFirstJunction(car))
+							return true;
+					}
+				}
+			}
+			return false;
+		}
+
+		/// <summary>True when any car of the cut has already left the start track.</summary>
+		private bool CutHasLeftStart(HumpCut cut)
+		{
+			if (cut.PlannedGuids.Count > 0)
+			{
+				if (TrainCarRegistry.Instance != null)
+					return PlannedCutLeftStart(cut);
+				return false;
+			}
+			foreach (var car in cut.Cars)
+			{
+				if (car != null && !IsOnTrack(car, plan.StartTrackId))
+					return true;
+			}
+			return false;
 		}
 
 		/// <summary>
@@ -437,9 +667,13 @@ namespace DvMod.Gorka
 
 			plan = candidate;
 			active = true;
+			paused = false;
+			autoMode = candidate.Cuts.Any(cut => cut.PlannedGuids.Count > 0);
 			finished = false;
 			this.owner = owner ?? string.Empty;
-			ownerOfflineSince = -1f;
+			ownerGraceNotified = false;
+			lastOwnerOfflineSecond = -1;
+			transferRequests.Clear();
 			if (!string.IsNullOrEmpty(this.owner))
 				Sessions.Touch(this.owner);
 			lastError = null;
@@ -516,6 +750,227 @@ namespace DvMod.Gorka
 			return engine.Tag == "humpExtra" ? Loc.T("дополнительный", "extra") : Loc.T("основной", "main");
 		}
 
+		/// <summary>
+		/// Pauses or resumes the active hump. While paused the automation does
+		/// not throw switches, so the dispatcher can control them manually and
+		/// edit the plan. Owner offline handling keeps running.
+		/// </summary>
+		public (bool Ok, string? Error) SetPaused(bool newPaused)
+		{
+			if (!active)
+				return (false, Loc.T("Роспуск не запущен.", "Hump is not running."));
+			if (paused == newPaused)
+				return (true, null);
+
+			paused = newPaused;
+			if (paused)
+			{
+				lastHint = null;
+				lastError = null;
+				SetStatus(Loc.T("Роспуск на паузе. Стрелки переданы диспетчеру.", "Hump paused. Switches are handed over to the dispatcher."));
+				Main.Log("Hump paused");
+			}
+			else
+			{
+				transferRequests.Clear();
+				foreach (var state in junctionStates)
+				{
+					state.ClearSince = -1f;
+					state.StuckSince = -1f;
+				}
+				lastHint = null;
+				lastError = null;
+				if (!string.IsNullOrEmpty(owner) && Sessions.IsUserFresh(owner, TimeSpan.FromSeconds(OwnerPresenceSeconds)))
+				{
+					ownerGraceNotified = false;
+					lastOwnerOfflineSecond = -1;
+				}
+				SetStatus(Loc.T("Роспуск продолжен.", "Hump resumed."));
+				Main.Log("Hump resumed");
+			}
+			Sessions.AddTag(Tag);
+			return (true, null);
+		}
+
+		/// <summary>True when this hump currently reserves the switch for its automation.</summary>
+		public bool ReservesJunction(string junctionKey)
+		{
+			if (!active || paused)
+				return false;
+			foreach (var state in junctionStates)
+			{
+				if (state.Queue.Count > 0 && string.Equals(state.Key, junctionKey, StringComparison.Ordinal))
+					return true;
+			}
+			return false;
+		}
+
+		private void ClearTransferRequests()
+		{
+			transferRequests.Clear();
+		}
+
+		private float OwnerIdleSeconds()
+		{
+			return (float)Sessions.GetIdleTime(owner).TotalSeconds;
+		}
+
+		private bool IsOwnerOfflineGraceElapsed()
+		{
+			return !string.IsNullOrEmpty(owner) && OwnerIdleSeconds() >= OwnerGraceSeconds;
+		}
+
+		/// <summary>True when another dispatcher may take the hump without confirmation.</summary>
+		private bool IsClaimAvailable()
+		{
+			return active && paused && IsOwnerOfflineGraceElapsed();
+		}
+
+		/// <summary>Observer asks the current owner to hand over the hump (paused only).</summary>
+		public (bool Ok, string? Error) RequestTransfer(string requester)
+		{
+			if (!active)
+				return (false, Loc.T("Роспуск не запущен.", "Hump is not running."));
+			if (!paused)
+				return (false, Loc.T("Передача роспуска доступна только на паузе.", "Hump transfer is available only while paused."));
+			if (string.IsNullOrEmpty(requester) || string.Equals(requester, owner, StringComparison.Ordinal))
+				return (false, Loc.T("Нельзя запросить управление у самого себя.", "Cannot request control from yourself."));
+			if (IsClaimAvailable())
+				return (false, Loc.T("Владелец не в сети — роспуск можно сразу взять без подтверждения.", "The owner is offline — you can take over without confirmation."));
+			if (!Sessions.IsUserFresh(owner, TimeSpan.FromSeconds(OwnerPresenceSeconds)))
+				return (false, Loc.T("Владелец не в сети.", "The owner is offline."));
+			if (transferRequests.Any(r => r.Kind == "request" && r.From == requester && r.To == owner))
+				return (true, null);
+			transferRequests.Add(new TransferRequest { Kind = "request", From = requester, To = owner });
+			Main.Log($"Hump: {requester} requested control from {owner}");
+			Sessions.AddTag(Tag);
+			return (true, null);
+		}
+
+		/// <summary>Owner offers the hump to another connected dispatcher (paused only).</summary>
+		public (bool Ok, string? Error) OfferTransfer(string fromOwner, string target)
+		{
+			if (!active)
+				return (false, Loc.T("Роспуск не запущен.", "Hump is not running."));
+			if (!paused)
+				return (false, Loc.T("Передача роспуска доступна только на паузе.", "Hump transfer is available only while paused."));
+			if (!string.Equals(fromOwner, owner, StringComparison.Ordinal))
+				return (false, Loc.T("Передать роспуск может только его владелец.", "Only the hump owner can transfer it."));
+			if (string.IsNullOrEmpty(target) || string.Equals(target, owner, StringComparison.Ordinal))
+				return (false, Loc.T("Выберите другого диспетчера.", "Choose another dispatcher."));
+			if (!Sessions.IsUserFresh(target, TimeSpan.FromSeconds(OwnerPresenceSeconds)))
+				return (false, Loc.T("Выбранный диспетчер не в сети.", "The selected dispatcher is offline."));
+			if (transferRequests.Any(r => r.Kind == "offer" && r.From == fromOwner && r.To == target))
+				return (true, null);
+			transferRequests.Add(new TransferRequest { Kind = "offer", From = fromOwner, To = target });
+			Main.Log($"Hump: {fromOwner} offered control to {target}");
+			Sessions.AddTag(Tag);
+			return (true, null);
+		}
+
+		/// <summary>Accept or decline a pending transfer request addressed to the user.</summary>
+		public (bool Ok, string? Error) RespondTransfer(string username, string requestId, bool accept)
+		{
+			if (!active)
+				return (false, Loc.T("Роспуск не запущен.", "Hump is not running."));
+			if (!paused)
+				return (false, Loc.T("Передача роспуска доступна только на паузе.", "Hump transfer is available only while paused."));
+			var request = transferRequests.FirstOrDefault(r => string.Equals(r.Id, requestId, StringComparison.Ordinal));
+			if (request == null)
+				return (false, Loc.T("Запрос передачи уже неактуален.", "The transfer request is no longer active."));
+			if (!string.Equals(request.To, username, StringComparison.Ordinal))
+				return (false, Loc.T("Этот запрос адресован другому диспетчеру.", "This request is addressed to another dispatcher."));
+
+			if (!accept)
+			{
+				transferRequests.Remove(request);
+				Main.Log($"Hump: {username} declined control transfer from {request.From}");
+				Sessions.AddTag(Tag);
+				return (true, null);
+			}
+
+			// For an offer the recipient accepts ownership; for a request the
+			// owner accepts and hands control to the requester.
+			string newOwner = request.Kind == "offer" ? username : request.From;
+			if (string.IsNullOrEmpty(newOwner) || !Sessions.IsUserFresh(newOwner, TimeSpan.FromSeconds(OwnerPresenceSeconds)))
+				return (false, Loc.T("Диспетчер уже не в сети.", "The dispatcher is no longer online."));
+			transferRequests.Remove(request);
+			SetNewOwner(newOwner);
+			SetStatus(Loc.T($"Роспуск передан диспетчеру {newOwner}.", $"Hump transferred to dispatcher {newOwner}."));
+			Main.Log($"Hump: control transferred to {newOwner}");
+			Sessions.AddTag(Tag);
+			return (true, null);
+		}
+
+		/// <summary>Cancel own pending request/offer.</summary>
+		public (bool Ok, string? Error) CancelTransfer(string username, string requestId)
+		{
+			if (!active)
+				return (false, Loc.T("Роспуск не запущен.", "Hump is not running."));
+			var request = transferRequests.FirstOrDefault(r =>
+				string.Equals(r.Id, requestId, StringComparison.Ordinal)
+				&& (string.Equals(r.From, username, StringComparison.Ordinal)
+					|| string.Equals(r.To, username, StringComparison.Ordinal)));
+			if (request == null)
+				return (false, Loc.T("Запрос передачи уже неактуален.", "The transfer request is no longer active."));
+			transferRequests.Remove(request);
+			Sessions.AddTag(Tag);
+			return (true, null);
+		}
+
+		/// <summary>
+		/// Takes the hump over without confirmation when the owner has been offline
+		/// long enough for the automatic pause.
+		/// </summary>
+		public (bool Ok, string? Error) ClaimOwnership(string username)
+		{
+			if (!active)
+				return (false, Loc.T("Роспуск не запущен.", "Hump is not running."));
+			if (!paused)
+				return (false, Loc.T("Взять роспуск можно только на паузе.", "The hump can only be taken while paused."));
+			if (string.IsNullOrEmpty(username) || string.Equals(username, owner, StringComparison.Ordinal))
+				return (false, Loc.T("Роспуском уже управляете вы.", "You are already controlling the hump."));
+			if (!IsClaimAvailable())
+				return (false, Loc.T("Владелец ещё в сети — дождитесь автопаузы или запросите управление.", "The owner is still online — wait for the automatic pause or request control."));
+			transferRequests.Clear();
+			SetNewOwner(username);
+			SetStatus(Loc.T($"Диспетчер {username} взял роспуск на себя.", $"Dispatcher {username} took over the hump."));
+			Main.Log($"Hump: {username} claimed control after owner timeout");
+			Sessions.AddTag(Tag);
+			return (true, null);
+		}
+
+		private void SetNewOwner(string newOwner)
+		{
+			owner = newOwner ?? string.Empty;
+			ownerGraceNotified = false;
+			lastOwnerOfflineSecond = -1;
+			transferRequests.Clear();
+			if (!string.IsNullOrEmpty(owner))
+				Sessions.Touch(owner);
+		}
+
+		/// <summary>Adds per-dispatcher fields (user and pending transfer requests).</summary>
+		public JObject AddUserState(JObject state, string? username)
+		{
+			state["user"] = username;
+			var incoming = new JArray();
+			var outgoing = new JArray();
+			if (!string.IsNullOrEmpty(username))
+			{
+				foreach (var request in transferRequests)
+				{
+					if (string.Equals(request.To, username, StringComparison.Ordinal))
+						incoming.Add(request.ToJson());
+					if (string.Equals(request.From, username, StringComparison.Ordinal))
+						outgoing.Add(request.ToJson());
+				}
+			}
+			state["incomingTransfers"] = incoming;
+			state["outgoingTransfers"] = outgoing;
+			return state;
+		}
+
 		/// <summary>Called every frame from the main-thread updater.</summary>
 		public void Tick()
 		{
@@ -532,6 +987,8 @@ namespace DvMod.Gorka
 				CheckOwnerPresence(now);
 				if (!active)
 					return;
+				if (paused)
+					return;
 				TickInternal(now);
 			}
 			catch (Exception e)
@@ -542,29 +999,69 @@ namespace DvMod.Gorka
 		}
 
 		/// <summary>
-		/// Stops the hump when the dispatcher who started it stays offline for
-		/// <see cref="OwnerGraceSeconds"/>; a reconnecting dispatcher cancels it.
+		/// Automatically pauses the hump when the owner has been offline for
+		/// <see cref="OwnerGraceSeconds"/>. From that moment any other dispatcher
+		/// may claim the hump without confirmation. A reconnecting owner clears
+		/// the countdown; the auto-pause itself is not reverted automatically.
 		/// </summary>
 		private void CheckOwnerPresence(float now)
 		{
 			if (!active || string.IsNullOrEmpty(owner))
 				return;
 
-			if (Sessions.IsUserFresh(owner, TimeSpan.FromSeconds(30)))
+			float idle = OwnerIdleSeconds();
+			if (idle <= OwnerPresenceSeconds)
 			{
-				ownerOfflineSince = -1f;
+				bool hadOffline = ownerGraceNotified || lastOwnerOfflineSecond >= 0;
+				ownerGraceNotified = false;
+				lastOwnerOfflineSecond = -1;
+				if (hadOffline)
+				{
+					if (paused)
+						SetStatus(Loc.T("Роспуск на паузе. Стрелки переданы диспетчеру.", "Hump paused. Switches are handed over to the dispatcher."));
+					Sessions.AddTag(Tag);
+				}
 				return;
 			}
 
-			if (ownerOfflineSince < 0f)
+			int remaining = Math.Max(0, (int)Math.Ceiling(OwnerGraceSeconds - idle));
+			if (idle < OwnerGraceSeconds)
 			{
-				ownerOfflineSince = now;
-				SetStatus(Loc.T($"Диспетчер {owner} не в сети. Роспуск остановится через {OwnerGraceSeconds:0} с.", $"Dispatcher {owner} is offline. Hump will stop in {OwnerGraceSeconds:0} s."));
+				if (remaining != lastOwnerOfflineSecond)
+				{
+					bool first = lastOwnerOfflineSecond < 0;
+					lastOwnerOfflineSecond = remaining;
+					if (first)
+						SetStatus(Loc.T(
+							$"Диспетчер {owner} не в сети.",
+							$"Dispatcher {owner} is offline."));
+					Sessions.AddTag(Tag);
+				}
 				return;
 			}
 
-			if (now - ownerOfflineSince >= OwnerGraceSeconds)
-				Stop(Loc.T($"Роспуск остановлен: диспетчер {owner} отключился.", $"Hump stopped: dispatcher {owner} disconnected."));
+			if (!ownerGraceNotified)
+			{
+				ownerGraceNotified = true;
+				lastOwnerOfflineSecond = 0;
+				if (!paused)
+				{
+					paused = true;
+					ClearTransferRequests();
+					foreach (var state in junctionStates)
+					{
+						state.ClearSince = -1f;
+						state.StuckSince = -1f;
+					}
+					lastHint = null;
+					lastError = null;
+					Main.Log($"Hump auto-paused: dispatcher {owner} is offline");
+				}
+				SetStatus(Loc.T(
+					$"Владелец {owner} не в сети. Роспуск на паузе — управление можно взять без подтверждения.",
+					$"Owner {owner} is offline. Hump is paused — anyone can take over without confirmation."));
+				Sessions.AddTag(Tag);
+			}
 		}
 
 		/// <summary>
@@ -798,27 +1295,41 @@ namespace DvMod.Gorka
 		private void SyncHumpLog()
 		{
 			var planById = plan.Cuts.ToDictionary(cut => cut.Id, StringComparer.Ordinal);
-			humpLog.RemoveAll(entry => !planById.ContainsKey(entry.CutId)
-				&& !(entry.Cut != null && entry.Cut.WasReleased));
 
+			// Keep already released/missed cuts in their original order first,
+			// then follow the current plan order for the remaining cuts.
+			var ordered = new List<HumpLogEntry>();
 			foreach (var entry in humpLog)
 			{
-				if (planById.TryGetValue(entry.CutId, out var cut))
-				{
-					entry.Cut = cut;
-					entry.Number = cut.Number;
-					entry.Track = cut.TargetTrackId;
-					entry.Destination = cut.Destination;
-					if (entry.State != "entered")
-						entry.Cars = PlannedCarsFor(cut);
-				}
+				if (!planById.ContainsKey(entry.CutId) && entry.Cut != null && entry.Cut.WasReleased)
+					ordered.Add(entry);
+			}
+
+			var existingById = new Dictionary<string, HumpLogEntry>(StringComparer.Ordinal);
+			foreach (var entry in humpLog)
+			{
+				if (planById.ContainsKey(entry.CutId) && !existingById.ContainsKey(entry.CutId))
+					existingById[entry.CutId] = entry;
 			}
 
 			foreach (var cut in plan.Cuts)
 			{
-				if (!humpLog.Any(entry => entry.CutId == cut.Id))
-					humpLog.Add(NewLogEntry(cut));
+				if (!existingById.TryGetValue(cut.Id, out var entry))
+					entry = NewLogEntry(cut);
+				entry.Cut = cut;
+				entry.Number = cut.Number;
+				entry.Track = cut.TargetTrackId;
+				entry.Destination = cut.Destination;
+				if (entry.State != "entered" && entry.State != "wrong")
+				{
+					entry.Cars = PlannedCarsFor(cut);
+					entry.ConditionalCars = ConditionalCarsFor(cut);
+				}
+				ordered.Add(entry);
 			}
+
+			humpLog.Clear();
+			humpLog.AddRange(ordered);
 		}
 
 		private int PlannedCarsFor(HumpCut cut)
@@ -1394,6 +1905,7 @@ namespace DvMod.Gorka
 						Main.DebugLog($"Hump: cut {entry.Cut.Number} cars were removed; dropping queue {state.Key}");
 						state.Queue.RemoveAt(0);
 						state.StuckSince = -1f;
+						changed = true;
 						continue;
 					}
 					if (entry.Cut.Cars.Count == 0)
@@ -1415,6 +1927,7 @@ namespace DvMod.Gorka
 						Main.Log($"Hump: switch {state.Key} released by cut {entry.Cut.Number} ({DescribeCutNearJunction(entry.Cut, state)})");
 						state.Queue.RemoveAt(0);
 						state.StuckSince = -1f;
+						changed = true;
 						if (string.Equals(state.Key, firstJunctionKey, StringComparison.Ordinal))
 							FinalizeFirstSwitchCut(entry.Cut);
 						continue;
@@ -1451,6 +1964,7 @@ namespace DvMod.Gorka
 				{
 					Main.Warning($"Hump: branch {head.Change.BranchTrackId} not found at junction {state.Key}; dropping queue entry");
 					state.Queue.RemoveAt(0);
+					changed = true;
 					continue;
 				}
 
@@ -2270,8 +2784,8 @@ namespace DvMod.Gorka
 					foreach (var token in destinationsArray)
 					{
 						string? destination = token.Value<string>()?.Trim();
-						if (!string.IsNullOrEmpty(destination) && !parsed.Destinations.Contains(destination))
-							parsed.Destinations.Add(destination);
+						if (!string.IsNullOrEmpty(destination) && !parsed.Destinations.Contains(destination!))
+							parsed.Destinations.Add(destination!);
 					}
 				}
 
@@ -2291,9 +2805,11 @@ namespace DvMod.Gorka
 							PlannedCars = cutObject["cars"]?.Value<int>() ?? cutObject["carsCount"]?.Value<int>() ?? 0,
 							PlannedLength = cutObject["length"]?.Value<float>() ?? 0f,
 							Destination = cutObject["destination"]?.Value<string>()?.Trim() ?? string.Empty,
+							HasCars = cutObject["cars"] != null || cutObject["carsCount"] != null,
 						};
 						if (cutObject["guids"] is JArray guidsArray)
 						{
+							cut.HasGuids = true;
 							foreach (var guidToken in guidsArray)
 							{
 								string? guid = guidToken.Value<string>()?.Trim();
@@ -2584,6 +3100,8 @@ namespace DvMod.Gorka
 					new JProperty("number", cut.Number),
 					new JProperty("track", cut.TargetTrackId),
 					new JProperty("cars", PlannedCarsFor(cut)),
+					new JProperty("length", Math.Round((double)cut.PlannedLength, 1)),
+					new JProperty("guids", new JArray(cut.PlannedGuids)),
 					new JProperty("conditionalCars", ConditionalCarsFor(cut)),
 					new JProperty("destination", cut.Destination)));
 			}
@@ -2630,6 +3148,7 @@ namespace DvMod.Gorka
 					new JProperty("routePassed", routePassed),
 					new JProperty("physical", physicallyClear),
 					new JProperty("failed", state.DeliveryFailed),
+					new JProperty("reserved", active && !paused && state.Queue.Count > 0),
 					new JProperty("state", stateText)));
 			}
 
@@ -2667,12 +3186,33 @@ namespace DvMod.Gorka
 					new JProperty("state", entry.State)));
 			}
 
+			bool ownerFresh = string.IsNullOrEmpty(owner)
+				|| OwnerIdleSeconds() <= OwnerPresenceSeconds;
+			float ownerOfflineRemaining = 0f;
+			bool claimAvailable = false;
+			if (!string.IsNullOrEmpty(owner) && !ownerFresh)
+			{
+				float idle = OwnerIdleSeconds();
+				ownerOfflineRemaining = Math.Max(0f, OwnerGraceSeconds - idle);
+				claimAvailable = active && paused && idle >= OwnerGraceSeconds;
+			}
+			bool hasPlannedGuids = plan.Cuts.Any(cut => cut.PlannedGuids.Count > 0)
+				|| releasedQueueCuts.Any(cut => cut.PlannedGuids.Count > 0);
+
 			return new JObject(
 				new JProperty("kind", Tag),
 				new JProperty("active", active),
+				new JProperty("paused", paused),
+				new JProperty("mode", active ? (autoMode ? "auto" : "route") : (hasPlannedGuids ? "auto" : "route")),
+				new JProperty("canReorderAll", paused
+					&& !AnyCutPassedFirstJunction()
+					&& releasedQueueCuts.Count == 0
+					&& completingCut == null),
 				new JProperty("finished", finished),
 				new JProperty("owner", owner),
-				new JProperty("ownerOnline", string.IsNullOrEmpty(owner) || Sessions.IsUserFresh(owner, TimeSpan.FromSeconds(30))),
+				new JProperty("ownerOnline", ownerFresh),
+				new JProperty("ownerOfflineRemaining", Math.Round(ownerOfflineRemaining, 1)),
+				new JProperty("claimAvailable", claimAvailable),
 				new JProperty("start", plan.StartTrackId),
 				new JProperty("destinations", new JArray(plan.Destinations)),
 				new JProperty("cuts", cutsJson),

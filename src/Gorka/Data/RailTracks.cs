@@ -259,6 +259,7 @@ namespace DvMod.Gorka
 				bool occupied = JunctionSafety.IsOccupied(point.Key, out var carId);
 				item.Add(new JProperty("occupied", occupied));
 				item.Add(new JProperty("occupiedBy", carId));
+				item.Add(new JProperty("reserved", HumpYard.IsJunctionReserved(point.Key)));
 				array.Add(item);
 			}
 			return JsonConvert.SerializeObject(array);
@@ -378,7 +379,8 @@ namespace DvMod.Gorka
 			return new JObject(
 				new JProperty("branch", (int)junction.selectedBranch),
 				new JProperty("occupied", occupied),
-				new JProperty("occupiedBy", carId));
+				new JProperty("occupiedBy", carId),
+				new JProperty("reserved", HumpYard.IsJunctionReserved(key)));
 		}
 
 		public static JObject GetJunctionStateJson()

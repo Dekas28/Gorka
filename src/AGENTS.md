@@ -82,6 +82,8 @@ Logs: `%LOCALAPPDATA%Low\Altfuture\Derail Valley\Player.log`.
   approach track.
 - Only the dispatcher who started a hump may control/stop it; another hump
   (main/extra) is refused if it shares the start track or route switches.
+- `MultiplayerCompatibility` is `Host`: Gorka is installed on the host only;
+  clients open `http://<host-ip>:7255/` in a browser and do not run the mod.
 - Releases are never published without the user's explicit permission.
 - Handbrake, Route and Train Info modes are mutually exclusive.
 - `frontend/main.js` is ~108 KB; prefer targeted edits and verify syntax after.

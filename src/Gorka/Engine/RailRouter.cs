@@ -267,9 +267,10 @@ namespace DvMod.Gorka
 						int branchIndex = requiredBranch;
 						if (branchIndex < 0)
 						{
-							for (int i = 0; i < junction.outBranches.Count; i++)
+							var outBranches = junction.outBranches;
+							for (int i = 0; i < (outBranches?.Count ?? 0); i++)
 							{
-								var outBranch = junction.outBranches[i];
+								var outBranch = outBranches![i];
 								if (outBranch != null && outBranch.EqualsFields(branch))
 								{
 									branchIndex = i;

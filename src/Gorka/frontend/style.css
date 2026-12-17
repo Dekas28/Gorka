@@ -800,6 +800,25 @@ tr.humpCutSelectable:hover td {
 	padding: 3px 6px;
 	font-size: 11px;
 }
+.humpSmallButton:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+#humpTable select:disabled,
+#humpExtraTable select:disabled {
+	opacity: 0.55;
+	cursor: default;
+}
+.humpRunRow {
+	display: flex;
+	gap: 4px;
+	align-items: stretch;
+}
+.humpRunRow .humpRunButton {
+	flex: 1 1 auto;
+	width: auto;
+	min-width: 0;
+}
 .humpRunButton {
 	width: 100%;
 	padding: 8px 10px;
@@ -814,6 +833,29 @@ tr.humpCutSelectable:hover td {
 .humpRunButton:disabled {
 	opacity: 0.5;
 	cursor: default;
+}
+.humpPauseButton {
+	flex: 0 0 36px;
+	width: 36px;
+	box-sizing: border-box;
+	padding: 0;
+	border: 1px solid #888;
+	border-radius: 5px;
+	background: #fff;
+	color: #222;
+	font-size: 13px;
+	font-weight: 700;
+	line-height: 1;
+	cursor: pointer;
+}
+.humpPauseButton:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+.humpPauseButton.humpPauseActive {
+	border-color: #d98c1f;
+	background: #ffbf47;
+	color: #3a2500;
 }
 .humpRunButton.humpRunActive {
 	/* keep in sync with the run button state in main.js */
@@ -868,6 +910,37 @@ tr.humpCutSelectable:hover td {
 .humpStatusOwner {
 	color: #9ca3af;
 	font-style: italic;
+}
+.humpStatusOffline {
+	color: #ffbf47;
+	font-weight: 600;
+}
+.humpTransferRow {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	margin-top: 2px;
+}
+.humpLinkButton {
+	padding: 0;
+	border: none;
+	background: transparent;
+	color: #0078d4;
+	text-decoration: underline;
+	font-size: 12px;
+	cursor: pointer;
+}
+.humpLinkButton:hover {
+	color: #005a9e;
+}
+.humpLinkButton.humpLinkClaim {
+	color: #d97706;
+	font-weight: 700;
+}
+.humpTransferNote {
+	font-size: 11px;
+	opacity: 0.8;
 }
 .humpStatusInfo {
 	color: #3ddc97;
@@ -983,8 +1056,143 @@ tr.humpCutSelectable:hover td {
 #humpAutoTrainRow .humpSmallButton {
 	flex: 0 0 auto;
 }
+#humpAutoTable .humpAutoActionCol {
+	width: 42px;
+	min-width: 42px;
+	white-space: nowrap;
+	text-align: center;
+}
+.humpAutoSplitButton {
+	padding: 0 2px;
+	margin-right: 2px;
+	border: none;
+	background: transparent;
+	color: #3a7bd5;
+	font-weight: bold;
+	font-size: 12px;
+	line-height: 1;
+	cursor: pointer;
+}
+.humpAutoSplitButton:disabled {
+	opacity: 0.3;
+	cursor: default;
+}
 .humpAutoMissing {
 	color: #ff6b6b;
+}
+.humpSplitModal {
+	position: fixed;
+	inset: 0;
+	z-index: 2500;
+	align-items: center;
+	justify-content: center;
+	background: rgba(0, 0, 0, 0.55);
+}
+.humpSplitDialog {
+	width: min(420px, calc(100vw - 32px));
+	max-height: calc(100vh - 40px);
+	display: flex;
+	flex-direction: column;
+	background: #fff;
+	color: #222;
+	border: 1px solid #888;
+	border-radius: 6px;
+	box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+	overflow: hidden;
+}
+.humpSplitHeader {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 8px 10px;
+	background: #eef2f7;
+	border-bottom: 1px solid #b8c0cc;
+	font-size: 13px;
+	font-weight: 600;
+}
+.humpSplitClose {
+	border: none;
+	background: transparent;
+	color: #333;
+	font-size: 18px;
+	line-height: 1;
+	cursor: pointer;
+}
+.humpSplitTableWrap {
+	overflow: auto;
+	padding: 8px 10px;
+}
+#humpSplitTable {
+	width: 100%;
+	border-collapse: collapse;
+}
+#humpSplitTable th,
+#humpSplitTable td {
+	border: 1px solid #999;
+	padding: 2px 4px;
+	font-size: 12px;
+	text-align: center;
+}
+#humpSplitTable th {
+	background: #f3f5f8;
+	font-weight: 600;
+}
+#humpSplitTable th:nth-child(1),
+#humpSplitTable td:nth-child(1) {
+	width: 28%;
+}
+#humpSplitTable th:nth-child(2),
+#humpSplitTable td:nth-child(2) {
+	width: 22%;
+}
+#humpSplitTable th:nth-child(3),
+#humpSplitTable td:nth-child(3) {
+	width: 50%;
+}
+#humpSplitTable select {
+	width: 100%;
+	min-width: 0;
+	box-sizing: border-box;
+	font-size: 12px;
+}
+.humpSplitFooter {
+	display: flex;
+	justify-content: flex-end;
+	gap: 6px;
+	padding: 8px 10px;
+	border-top: 1px solid #b8c0cc;
+	background: #f7f8fa;
+}
+.humpSplitButton {
+	padding: 5px 12px;
+	border: 1px solid #888;
+	border-radius: 4px;
+	background: #fff;
+	color: #222;
+	font-size: 12px;
+	cursor: pointer;
+}
+.humpSplitButton.humpSplitSave {
+	border-color: #3a7bd5;
+	background: #3a7bd5;
+	color: #fff;
+}
+.humpTransferDialog {
+	width: min(340px, calc(100vw - 32px));
+}
+.humpTransferMessage {
+	padding: 12px 12px 6px;
+	font-size: 13px;
+	line-height: 1.4;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+.humpTransferMessage select {
+	width: 100%;
+	box-sizing: border-box;
+	font-size: 13px;
 }
 #humpAutoTable tr.humpCutCurrent td {
 	background: rgba(58, 123, 213, 0.35);
@@ -1010,6 +1218,16 @@ tr.humpCutSelectable:hover td {
 	line-height: 1.4;
 	white-space: nowrap;
 	text-align: left;
+}
+.humpAssignmentsToggle.humpToggleRunning {
+	border-color: #16a34a;
+	background: #d4f7df;
+	color: #0b4a22;
+}
+.humpAssignmentsToggle.humpTogglePaused {
+	border-color: #d98c1f;
+	background: #ffe8a3;
+	color: #4a3300;
 }
 .humpAssignmentsBody {
 	display: flex;
@@ -1050,6 +1268,26 @@ tr.humpCutSelectable:hover td {
 	width: 25%;
 	text-align: center;
 	vertical-align: middle;
+}
+#humpAutoTable th:nth-child(1),
+#humpAutoTable td:nth-child(1) {
+	width: 14%;
+}
+#humpAutoTable th:nth-child(2),
+#humpAutoTable td:nth-child(2) {
+	width: 24%;
+}
+#humpAutoTable th:nth-child(3),
+#humpAutoTable td:nth-child(3) {
+	width: 28%;
+}
+#humpAutoTable th:nth-child(4),
+#humpAutoTable td:nth-child(4) {
+	width: 22%;
+}
+#humpAutoTable th.humpAutoActionCol,
+#humpAutoTable td.humpAutoActionCol {
+	width: 42px;
 }
 
 /* KZP: graphical track occupancy overlay */

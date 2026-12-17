@@ -83,6 +83,7 @@ namespace DvMod.Gorka
 
 		private static async Task HandleRequest(HttpListenerContext context)
 		{
+			Sessions.Touch(context.User?.Identity?.Name);
 			var request = context.Request;
 			if (request.Url.Segments.Length < 2)
 			{
@@ -115,7 +116,7 @@ namespace DvMod.Gorka
 #if DEBUG
 				Main.Log("/player endpoint hit");
 #endif
-				if(!Main.settings.permissions.CanSeePlayerBlips(context.User.Identity.Name))
+				if(!Main.settings.permissions.CanSeePlayerBlips(context.User?.Identity?.Name ?? string.Empty))
 				{
 					RenderEmpty(context, 200);
 					break;
@@ -131,6 +132,15 @@ namespace DvMod.Gorka
 					new JProperty("standardCarLength", Main.settings.standardCarLength),
 					new JProperty("kzpRefreshSeconds", Main.settings.kzpRefreshSeconds),
 					new JProperty("language", Loc.Russian ? "ru" : "en")));
+				break;
+			case "ping":
+				RenderEmpty(context, 204);
+				break;
+			case "dispatchers":
+				Render200(context, new JArray(
+					Sessions.GetConnectedDispatchers()
+						.Where(name => Sessions.IsUserFresh(name, TimeSpan.FromSeconds(15))
+							&& Main.settings.permissions.HasJunctionPermission(name))));
 				break;
 			case "res":
 #if DEBUG
@@ -213,7 +223,7 @@ namespace DvMod.Gorka
 #if DEBUG
 				Main.Log("/signal endpoint hit");
 #endif
-				await HandleSignalRequest(context);
+				HandleSignalRequest(context);
 				break;
 			default:
 #if DEBUG
@@ -308,7 +318,7 @@ namespace DvMod.Gorka
 			RenderEmpty(context, 404);
 		}
 
-		private static async Task HandleSignalRequest(HttpListenerContext context)
+		private static void HandleSignalRequest(HttpListenerContext context)
 		{
 			var url = context.Request.Url;
 			var segments = url.Segments;
@@ -325,7 +335,7 @@ namespace DvMod.Gorka
 				return;
 			}
 
-			if (!Main.settings.permissions.HasSignalControlPermission(context.User.Identity.Name))
+			if (!Main.settings.permissions.HasSignalControlPermission(context.User?.Identity?.Name ?? string.Empty))
 			{
 				RenderEmpty(context, 403);
 				return;
@@ -481,8 +491,11 @@ namespace DvMod.Gorka
 					return ((int?)null, (string?)null);
 
 				JunctionSafety.Refresh(force: true);
-				if (JunctionSafety.IsOccupied(Junctions.JunctionKey(junction), out var carId))
+				string junctionKey = Junctions.JunctionKey(junction);
+				if (JunctionSafety.IsOccupied(junctionKey, out var carId))
 					return ((int?)null, Loc.T($"Стрелка {junction.junctionData.junctionIdLong} занята вагоном {carId}. Перевод запрещён.", $"Switch {junction.junctionData.junctionIdLong} is occupied by car {carId}. Switching is not allowed."));
+				if (HumpYard.IsJunctionReserved(junctionKey))
+					return ((int?)null, Loc.T($"Стрелка {junction.junctionData.junctionIdLong} зарезервирована активным роспуском. Поставьте роспуск на паузу или остановите его.", $"Switch {junction.junctionData.junctionIdLong} is reserved by an active hump. Pause or stop the hump first."));
 
 				Main.DebugLog($"Toggling junction {key}.");
 				junction.Switch(Junction.SwitchMode.REGULAR);
@@ -555,31 +568,44 @@ namespace DvMod.Gorka
 						return (Status: 404, Json: (JObject?)null);
 					}
 
+					JObject? flash = null;
 					if (applySwitches)
 					{
 						JunctionSafety.Refresh(force: true);
 						var blocked = new JArray();
 						foreach (var change in route.Junctions)
 						{
-							if (change.Junction == null || change.Junction.selectedBranch == change.Branch)
+							if (change.Junction == null)
 								continue;
-							if (!JunctionSafety.IsOccupied(Junctions.JunctionKey(change.Junction), out var carId))
+							string changeKey = Junctions.JunctionKey(change.Junction);
+							if (HumpYard.IsJunctionReserved(changeKey))
+							{
+								blocked.Add(new JObject(
+									new JProperty("id", changeKey),
+									new JProperty("name", change.Junction.junctionData.junctionIdLong),
+									new JProperty("reserved", true)));
+								continue;
+							}
+							if (change.Junction.selectedBranch == change.Branch)
+								continue;
+							if (!JunctionSafety.IsOccupied(changeKey, out var carId))
 								continue;
 							blocked.Add(new JObject(
-								new JProperty("id", Junctions.JunctionKey(change.Junction)),
+								new JProperty("id", changeKey),
 								new JProperty("name", change.Junction.junctionData.junctionIdLong),
 								new JProperty("car", carId)));
 						}
 
 						if (blocked.Count > 0)
 						{
-							Main.Log($"Route {fromId} -> {toId}: refused, {blocked.Count} occupied switch(es)");
+							Main.Log($"Route {fromId} -> {toId}: refused, {blocked.Count} occupied/reserved switch(es)");
 							return (Status: 409, Json: (JObject?)new JObject(
-								new JProperty("error", Loc.T("Маршрут не применён: занятые стрелки.", "Route not applied: switches are occupied.")),
+								new JProperty("error", Loc.T("Маршрут не применён: занятые или зарезервированные стрелки.", "Route not applied: switches are occupied or reserved by a hump.")),
 								new JProperty("junctions", blocked)));
 						}
 
 						RailRouter.Apply(route);
+						flash = RouteFlash.Broadcast(route.TrackIds);
 					}
 					Main.Log($"Route {fromId} -> {toId}{(applySwitches ? "" : " (dry)")}: {route.TrackIds.Count} tracks, {route.Junctions.Count} junctions, {route.Length:F0} m, {route.VisitedNodes} nodes");
 
@@ -588,6 +614,7 @@ namespace DvMod.Gorka
 						new JProperty("to", toId),
 						new JProperty("path", new JArray(route.TrackIds)),
 						new JProperty("length", Math.Round(route.Length, 1)),
+						new JProperty("flash", flash),
 						new JProperty("junctions", new JArray(route.Junctions.Select(change => new JObject(
 							new JProperty("id", Junctions.JunctionKey(change.Junction)),
 							new JProperty("branch", (int)change.Branch),
@@ -654,7 +681,7 @@ namespace DvMod.Gorka
 					Render200(context, await Updater.RunOnMainThread(JunctionSafety.GetDebugJson).ConfigureAwait(false));
 					return;
 				}
-				Render200(context, await Updater.RunOnMainThread(() => WithUser(hump.GetStateJson(), username)).ConfigureAwait(false));
+				Render200(context, await Updater.RunOnMainThread(() => WithUser(hump, hump.GetStateJson(), username)).ConfigureAwait(false));
 				return;
 			}
 
@@ -671,6 +698,7 @@ namespace DvMod.Gorka
 			}
 
 			string action = request.Url.Segments.Length > actionIndex ? request.Url.Segments[actionIndex].TrimEnd('/') : string.Empty;
+			string subAction = request.Url.Segments.Length > actionIndex + 1 ? request.Url.Segments[actionIndex + 1].TrimEnd('/') : string.Empty;
 			string? body = await ReadDestinationBodyAsync(request).ConfigureAwait(false);
 			JObject payload = new JObject();
 			if (!string.IsNullOrEmpty(body))
@@ -701,6 +729,44 @@ namespace DvMod.Gorka
 				return;
 			}
 
+			if (action == "transfer")
+			{
+				(bool Ok, string? Error) transferResult;
+				switch (subAction)
+				{
+				case "request":
+					transferResult = await Updater.RunOnMainThread(() => hump.RequestTransfer(username)).ConfigureAwait(false);
+					break;
+				case "offer":
+					string offerTarget = payload["target"]?.Value<string>() ?? payload["to"]?.Value<string>() ?? string.Empty;
+					transferResult = await Updater.RunOnMainThread(() => hump.OfferTransfer(username, offerTarget)).ConfigureAwait(false);
+					break;
+				case "respond":
+					string respondId = payload["id"]?.Value<string>() ?? string.Empty;
+					bool accept = payload["accept"]?.Value<bool>() ?? false;
+					transferResult = await Updater.RunOnMainThread(() => hump.RespondTransfer(username, respondId, accept)).ConfigureAwait(false);
+					break;
+				case "claim":
+					transferResult = await Updater.RunOnMainThread(() => hump.ClaimOwnership(username)).ConfigureAwait(false);
+					break;
+				case "cancel":
+					string cancelId = payload["id"]?.Value<string>() ?? string.Empty;
+					transferResult = await Updater.RunOnMainThread(() => hump.CancelTransfer(username, cancelId)).ConfigureAwait(false);
+					break;
+				default:
+					RenderEmpty(context, 404);
+					return;
+				}
+				if (!transferResult.Ok)
+				{
+					context.Response.StatusCode = 400;
+					Render200(context, new JObject(new JProperty("error", transferResult.Error ?? Loc.T("Не удалось выполнить запрос.", "Failed to process the request."))));
+					return;
+				}
+				Render200(context, await Updater.RunOnMainThread(() => WithUser(hump, hump.GetStateJson(), username)).ConfigureAwait(false));
+				return;
+			}
+
 			if (hump.IsActive
 				&& !string.IsNullOrEmpty(hump.Owner)
 				&& !string.Equals(hump.Owner, username, StringComparison.Ordinal))
@@ -727,6 +793,13 @@ namespace DvMod.Gorka
 				string junctionKey = payload["junction"]?.Value<string>() ?? request.QueryString["junction"] ?? string.Empty;
 				result = await Updater.RunOnMainThread(() => hump.ForceHandOver(junctionKey)).ConfigureAwait(false);
 				break;
+			case "pause":
+				JToken? pausedToken = payload["paused"];
+				bool pausedTarget = pausedToken != null && pausedToken.Type == JTokenType.Boolean
+					? pausedToken.Value<bool>()
+					: !hump.IsPaused;
+				result = await Updater.RunOnMainThread(() => hump.SetPaused(pausedTarget)).ConfigureAwait(false);
+				break;
 			case "stop":
 				await Updater.RunOnMainThread(() => hump.Stop(null)).ConfigureAwait(false);
 				result = (true, null);
@@ -743,14 +816,13 @@ namespace DvMod.Gorka
 				return;
 			}
 
-			Render200(context, await Updater.RunOnMainThread(() => WithUser(hump.GetStateJson(), username)).ConfigureAwait(false));
+			Render200(context, await Updater.RunOnMainThread(() => WithUser(hump, hump.GetStateJson(), username)).ConfigureAwait(false));
 		}
 
-		/// <summary>Adds the requesting dispatcher name to the hump state.</summary>
-		private static JObject WithUser(JObject state, string username)
+		/// <summary>Adds the requesting dispatcher name and pending transfers to the hump state.</summary>
+		private static JObject WithUser(HumpYardEngine hump, JObject state, string username)
 		{
-			state["user"] = username;
-			return state;
+			return hump.AddUserState(state, username);
 		}
 
 		private static RailTrack? FindTrack(string trackId)

@@ -13,7 +13,7 @@ namespace DvMod.Gorka
         private static readonly TimeSpan SessionTimeout = TimeSpan.FromMinutes(5);
         private static readonly object allSesssionsLock = new object();
         private static readonly Dictionary<string, Session> allSessions = new Dictionary<string, Session>();
-        private static readonly HashSet<string> BaseTags = new HashSet<string>() { "cars", "jobs", "junctions", "player", "signals", "hump", "humpExtra" };
+        private static readonly HashSet<string> BaseTags = new HashSet<string>() { "cars", "jobs", "junctions", "player", "signals", "hump", "humpExtra", "routeFlash" };
 
         public static event Action<string>? OnSessionStarted;
         public static event Action<string>? OnSessionEnded;
@@ -71,6 +71,20 @@ namespace DvMod.Gorka
             return new HashSet<string>(allSessions.Values.Select(s => s.username));
         }
 
+        /// <summary>Users that currently have a live updates session.</summary>
+        public static List<string> GetConnectedDispatchers()
+        {
+            lock (allSesssionsLock)
+            {
+                return allSessions.Values
+                    .Where(s => s.username != null && s.timeSinceLastFetch.Elapsed <= SessionTimeout)
+                    .Select(s => s.username!)
+                    .Distinct(StringComparer.Ordinal)
+                    .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+            }
+        }
+
 
         public static void AddTag(string tag)
         {
@@ -116,7 +130,7 @@ namespace DvMod.Gorka
                 return tags;
 
             // No data available
-            var (success, awaitedTag) = await session.pendingTags.TryTakeAsync(TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+            var (success, awaitedTag) = await session.pendingTags.TryTakeAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
             return success ? new string[1] { awaitedTag } : new string[0];
         }
 
@@ -156,6 +170,7 @@ namespace DvMod.Gorka
                 "signals" => Main.settings.featureFlags.enableSignals ? SignalsShim.GetAllSignalsData() : new JObject(),
                 "hump" => HumpYard.Main.GetStateJson(),
                 "humpExtra" => HumpYard.Extra.GetStateJson(),
+                "routeFlash" => RouteFlash.GetState(),
                 _ when tag.Contains('-') => GetUpdateForSplitTag(tag),
                 _ => throw new NotImplementedException($"Unexpected update tag {tag}"),
             };
@@ -188,48 +203,42 @@ namespace DvMod.Gorka
 
         public static async Task<string> GetUpdates(string username, string sessionId)
         {
-            BeginRequest(username);
-            try
+            Touch(username);
+            var tags = await GetTags(username, sessionId).ConfigureAwait(false);
+            // All data getters below touch Unity objects, so they must run on the main thread.
+            return await Updater.RunOnMainThread(() =>
             {
-                Touch(username);
-                var tags = await GetTags(username, sessionId).ConfigureAwait(false);
-                // All data getters below touch Unity objects, so they must run on the main thread.
-                return await Updater.RunOnMainThread(() =>
+                int sinceRevision = GetJunctionRevision(sessionId);
+                int nextRevision = sinceRevision;
+                var updates = new Dictionary<string, JToken?>();
+                foreach (var tag in tags)
                 {
-                    int sinceRevision = GetJunctionRevision(sessionId);
-                    int nextRevision = sinceRevision;
-                    var updates = new Dictionary<string, JToken?>();
-                    foreach (var tag in tags)
-                    {
-                        string frontendTag = GetFrontendTagName(tag);
-                        if (frontendTag == "junctions")
-                            updates[frontendTag] = Junctions.GetJunctionStateDelta(sinceRevision, out nextRevision);
-                        else
-                            updates[frontendTag] = GetUpdateForTag(tag);
-                    }
+                    string frontendTag = GetFrontendTagName(tag);
+                    if (frontendTag == "junctions")
+                        updates[frontendTag] = Junctions.GetJunctionStateDelta(sinceRevision, out nextRevision);
+                    else
+                        updates[frontendTag] = GetUpdateForTag(tag);
+                }
 
-                    // The hump state needs the requesting dispatcher to work out
-                    // whether this client owns the run.
-                    foreach (var humpKey in new[] { "hump", "humpExtra" })
+                // The hump state needs the requesting dispatcher to work out
+                // whether this client owns the run.
+                foreach (var humpKey in new[] { "hump", "humpExtra" })
+                {
+                    if (updates.TryGetValue(humpKey, out var value) && value is JObject state)
                     {
-                        if (updates.TryGetValue(humpKey, out var value) && value is JObject state)
-                            state["user"] = username;
+                        var engine = humpKey == "hump" ? HumpYard.Main : HumpYard.Extra;
+                        engine.AddUserState(state, username);
                     }
+                }
 
-                    SetJunctionRevision(sessionId, nextRevision);
-                    return JsonConvert.SerializeObject(updates);
-                }).ConfigureAwait(false);
-            }
-            finally
-            {
-                EndRequest(username);
-            }
+                SetJunctionRevision(sessionId, nextRevision);
+                return JsonConvert.SerializeObject(updates);
+            }).ConfigureAwait(false);
         }
 
         private static readonly Dictionary<string, DateTime> lastSeen = new Dictionary<string, DateTime>(StringComparer.Ordinal);
-        private static readonly Dictionary<string, int> activeRequests = new Dictionary<string, int>(StringComparer.Ordinal);
 
-        /// <summary>Marks the dispatcher as present; any request is enough.</summary>
+        /// <summary>Marks the dispatcher as present; any request or heartbeat is enough.</summary>
         public static void Touch(string? username)
         {
             if (string.IsNullOrEmpty(username))
@@ -238,48 +247,26 @@ namespace DvMod.Gorka
                 lastSeen[username!] = DateTime.UtcNow;
         }
 
-        private static void BeginRequest(string? username)
+        /// <summary>Time since the dispatcher was last seen.</summary>
+        public static TimeSpan GetIdleTime(string? username)
         {
             if (string.IsNullOrEmpty(username))
-                return;
+                return TimeSpan.MaxValue;
             lock (allSesssionsLock)
-            {
-                activeRequests.TryGetValue(username!, out int active);
-                activeRequests[username!] = active + 1;
-                lastSeen[username!] = DateTime.UtcNow;
-            }
-        }
-
-        private static void EndRequest(string? username)
-        {
-            if (string.IsNullOrEmpty(username))
-                return;
-            lock (allSesssionsLock)
-            {
-                if (!activeRequests.TryGetValue(username!, out int active))
-                    return;
-                if (active <= 1)
-                    activeRequests.Remove(username!);
-                else
-                    activeRequests[username!] = active - 1;
-                lastSeen[username!] = DateTime.UtcNow;
-            }
+                return lastSeen.TryGetValue(username!, out var seen)
+                    ? DateTime.UtcNow - seen
+                    : TimeSpan.MaxValue;
         }
 
         /// <summary>
-        /// True when the dispatcher has an open updates request or was seen
-        /// within <paramref name="maxAge"/>. Used to release a forgotten hump.
+        /// True when the dispatcher sent a request or heartbeat within
+        /// <paramref name="maxAge"/>. Used to auto-pause a forgotten hump.
         /// </summary>
         public static bool IsUserFresh(string? username, TimeSpan maxAge)
         {
             if (string.IsNullOrEmpty(username))
                 return false;
-            lock (allSesssionsLock)
-            {
-                if (activeRequests.TryGetValue(username!, out int active) && active > 0)
-                    return true;
-                return lastSeen.TryGetValue(username!, out var seen) && DateTime.UtcNow - seen <= maxAge;
-            }
+            return GetIdleTime(username) <= maxAge;
         }
     }
 }

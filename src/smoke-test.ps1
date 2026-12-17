@@ -61,6 +61,12 @@ Check 'GET /junction returns junctions with occupancy flag' {
     $first = $j[0]
     if (-not $first.jid) { return 'jid missing' }
     if ($null -eq $first.PSObject.Properties['occupied']) { return 'occupied field missing' }
+    if ($null -eq $first.PSObject.Properties['reserved']) { return 'reserved field missing' }
+    return $true
+}
+
+Check 'GET /dispatchers returns a list' {
+    $d = Get-Json '/dispatchers'
     return $true
 }
 
@@ -80,6 +86,10 @@ Check 'GET /hump has owner, user and prepared route' {
     $h = Get-Json '/hump'
     if ($null -eq $h.PSObject.Properties['owner']) { return 'owner missing' }
     if ($null -eq $h.PSObject.Properties['ownerOnline']) { return 'ownerOnline missing' }
+    if ($null -eq $h.PSObject.Properties['ownerOfflineRemaining']) { return 'ownerOfflineRemaining missing' }
+    if ($null -eq $h.PSObject.Properties['claimAvailable']) { return 'claimAvailable missing' }
+    if ($null -eq $h.PSObject.Properties['paused']) { return 'paused missing' }
+    if ($null -eq $h.PSObject.Properties['mode']) { return 'mode missing' }
     if ($null -eq $h.PSObject.Properties['currentRoute']) { return 'currentRoute missing' }
     if ($null -eq $h.PSObject.Properties['user']) { return 'user missing' }
     return $true

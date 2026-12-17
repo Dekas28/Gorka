@@ -27,7 +27,7 @@ const map = L.map('map', {
 })
 	.fitBounds(mapBounds);
 L.control.scale().addTo(map);
-const zoomHome = new L.Control.ZoomHome({
+new L.Control.ZoomHome({
 	position: 'topleft',
 	zoomInText: '<i class="fas fa-search-plus"></i>',
 	zoomHomeText: '<i class="fas fa-user"></i>',
@@ -604,6 +604,37 @@ var junctionDisplayNames = new Map();
 
 const junctionsById = new Map();
 const junctionBranchTrackIds = new Set();
+const reservedJunctionKeys = new Set();
+
+function applyHumpJunctionReservations() {
+	const next = new Set();
+	const addState = state => {
+		if (!state || !state.active || state.paused || !Array.isArray(state.junctions))
+			return;
+		for (const junction of state.junctions) {
+			if (junction && junction.reserved === true && junction.id)
+				next.add(junction.id);
+		}
+	};
+	addState(humpState);
+	addState(humpExtraState);
+	const changed = [];
+	for (const key of new Set([...reservedJunctionKeys, ...next])) {
+		if (reservedJunctionKeys.has(key) !== next.has(key))
+			changed.push(key);
+	}
+	reservedJunctionKeys.clear();
+	for (const key of next)
+		reservedJunctionKeys.add(key);
+	for (const key of changed) {
+		const entry = junctionsById.get(key);
+		if (!entry)
+			continue;
+		entry.reserved = next.has(key);
+		if (entry.selectedBranch !== undefined)
+			updateJunctionOverlay(key, entry.selectedBranch, entry.occupied, entry.occupiedBy, entry.reserved);
+	}
+}
 
 function rebuildJunctionBranchTrackIds() {
 	junctionBranchTrackIds.clear();
@@ -617,12 +648,14 @@ function addJunction(data) {
 	let entry = junctionsById.get(data.jid);
 	if (entry !== undefined) {
 		const wasOccupied = entry.occupied === true;
+		const wasReserved = entry.reserved === true;
 		entry.branches = data.branches;
 		entry.straight = data.straight;
 		entry.occupied = data.occupied === true;
 		entry.occupiedBy = data.occupiedBy || '';
-		if (wasOccupied !== entry.occupied && entry.selectedBranch !== undefined)
-			updateJunctionOverlay(data.jid, entry.selectedBranch, entry.occupied, entry.occupiedBy);
+		entry.reserved = data.reserved === true || reservedJunctionKeys.has(data.jid);
+		if ((wasOccupied !== entry.occupied || wasReserved !== entry.reserved) && entry.selectedBranch !== undefined)
+			updateJunctionOverlay(data.jid, entry.selectedBranch, entry.occupied, entry.occupiedBy, entry.reserved);
 		return entry;
 	}
 	const marker = createJunctionMarker(data.position, data.jid, data.id);
@@ -634,6 +667,7 @@ function addJunction(data) {
 		straight: data.straight,
 		occupied: data.occupied === true,
 		occupiedBy: data.occupiedBy || '',
+		reserved: data.reserved === true || reservedJunctionKeys.has(data.jid),
 	};
 	junctionsById.set(data.jid, entry);
 	return entry;
@@ -650,6 +684,21 @@ const junctionsReady = tracksReady
 function toggleJunction(jid) {
 	if (humpPickMode !== null || humpExtraPickMode !== null || humpTrainPickMode || humpPrepareMode)
 		return;
+	const junctionState = junctionsById.get(jid);
+	if (junctionState) {
+		if (junctionState.occupied) {
+			showRouteBanner(
+				TXT(`Стрелка занята вагоном ${junctionState.occupiedBy || '?'}. Перевод запрещён.`, `Switch occupied by car ${junctionState.occupiedBy || '?'}. Switching is not allowed.`),
+				'error', 5000);
+			return Promise.resolve(null);
+		}
+		if (junctionState.reserved) {
+			showRouteBanner(
+				TXT('Стрелка зарезервирована активным роспуском. Поставьте роспуск на паузу или остановите его.', 'Switch is reserved by an active hump. Pause or stop the hump first.'),
+				'error', 6000);
+			return Promise.resolve(null);
+		}
+	}
 	const url = new URL('/junction/toggle', location);
 	url.searchParams.set('jid', jid);
 	return fetch(url, { method: 'POST' })
@@ -683,8 +732,12 @@ function createJunctionSign(selectedBranch, straight) {
 	return sign;
 }
 
-function createJunctionShape(selectedBranch, straight) {
+function createJunctionShape(selectedBranch, straight, locked) {
+	const halo = locked
+		? `<circle cx="0" cy="0" r="${junctionCircleRadius + 4}" fill="none" stroke="#ff2d2d" stroke-width="4" opacity="95%" pointer-events="none"/>`
+		: '';
 	return `<circle cx="0" cy="0" r="${junctionCircleRadius}" fill="red" opacity="50%"/>` +
+		halo +
 		createJunctionSign(selectedBranch, straight) +
 		`<circle cx="0" cy="0" r="${junctionCircleRadius}" fill="none" stroke="black" stroke-width="1" opacity="50%"/>` +
 		// Invisible hit area that exactly matches the icon circle. The overlay
@@ -714,7 +767,7 @@ function createJunctionOverlay(jid) {
 	return svg;
 }
 
-function updateJunctionOverlay(jid, selectedBranch, occupied, occupiedBy) {
+function updateJunctionOverlay(jid, selectedBranch, occupied, occupiedBy, reserved) {
 	const junction = junctionsById.get(jid);
 	if (!junction)
 		return;
@@ -722,32 +775,35 @@ function updateJunctionOverlay(jid, selectedBranch, occupied, occupiedBy) {
 	junction.selectedBranch = selectedBranch;
 	junction.occupied = occupied === true;
 	junction.occupiedBy = occupiedBy || '';
+	if (reserved !== undefined)
+		junction.reserved = reserved === true;
 
+	const locked = junction.occupied || junction.reserved === true;
 	junction.marker.getElement().innerHTML =
-		createJunctionShape(selectedBranch, junction.straight) + createJunctionLabel(jid);
+		createJunctionShape(selectedBranch, junction.straight, locked) + createJunctionLabel(jid);
 	junction.marker.getElement().title = junction.occupied
 		? TXT(`Стрелка занята вагоном ${junction.occupiedBy || '?'}`, `Switch occupied by car ${junction.occupiedBy || '?'}`)
-		: '';
+		: (junction.reserved ? TXT('Стрелка зарезервирована активным роспуском', 'Switch reserved by an active hump') : '');
 
 	const selectedTrackId = junction.branches ? junction.branches[selectedBranch] : undefined;
 	const selectedPolyLine = selectedTrackId ? trackPolyLines.get(selectedTrackId) : undefined;
 	if (selectedPolyLine)
-		selectedPolyLine.setStyle({ color: 'steelblue', dashArray: null });
+		selectedPolyLine.setStyle({ color: 'steelblue', dashArray: null, weight: 3 });
 
 	const otherIndex = selectedBranch === 0 ? 1 : 0;
 	const otherTrackId = junction.branches ? junction.branches[otherIndex] : undefined;
 	const otherPolyLine = otherTrackId ? trackPolyLines.get(otherTrackId) : undefined;
 	if (otherPolyLine)
 		otherPolyLine
-			.setStyle({ color: 'lightsteelblue', dashArray: "6 12" })
+			.setStyle({ color: 'lightsteelblue', dashArray: "6 12", weight: 3 })
 			.bringToBack();
 
-	// Only the branch the switch currently points at is painted red when a car
-	// is standing on the switch. The switch marker itself stays as usual.
-	if (junction.occupied && selectedTrackId) {
-		const occupiedPolyLine = trackPolyLines.get(selectedTrackId);
-		if (occupiedPolyLine)
-			occupiedPolyLine.setStyle({ color: '#ff2d2d', dashArray: null, weight: 5 }).bringToFront();
+	// Occupied branch stays red; a switch reserved by a running hump is
+	// highlighted green on the solid (currently selected) branch.
+	if (junction.occupied && selectedPolyLine) {
+		selectedPolyLine.setStyle({ color: '#ff2d2d', dashArray: null, weight: 5 }).bringToFront();
+	} else if (junction.reserved === true && selectedPolyLine) {
+		selectedPolyLine.setStyle({ color: '#2ecc71', dashArray: null, weight: 5 }).bringToFront();
 	}
 }
 
@@ -822,7 +878,10 @@ function updateAllJunctions(states) {
 			continue;
 		}
 		if (state !== null && typeof state === 'object') {
-			updateJunctionOverlay(jid, state.branch, state.occupied === true, state.occupiedBy);
+			const reserved = state.reserved === undefined
+				? reservedJunctionKeys.has(jid)
+				: state.reserved === true || reservedJunctionKeys.has(jid);
+			updateJunctionOverlay(jid, state.branch, state.occupied === true, state.occupiedBy, reserved);
 		} else {
 			updateJunctionOverlay(jid, state);
 		}
@@ -891,11 +950,14 @@ sidebar.addPanel({
 						<button id="humpReverseTrainButton" type="button" class="humpSmallButton">Развернуть</button>
 					</div>
 					<table id="humpAutoTable">
-						<thead><tr><th>№ отцепа</th><th>Путь</th><th>Кол-во вагонов</th><th>Назнач.</th></tr></thead>
+						<thead><tr><th>№ отцепа</th><th>Путь</th><th>Кол-во вагонов</th><th>Назнач.</th><th class="humpAutoActionCol"></th></tr></thead>
 						<tbody id="humpAutoTableBody"></tbody>
 					</table>
 				</div>
-				<button id="humpRunButton" type="button" class="humpRunButton">Роспуск</button>
+				<div id="humpRunRow" class="humpRunRow">
+					<button id="humpRunButton" type="button" class="humpRunButton">Роспуск</button>
+					<button id="humpPauseButton" type="button" class="humpPauseButton" title="Пауза">II</button>
+				</div>
 				<div id="humpStatus" class="humpStatus"></div>
 				<div id="humpRunLog" class="humpRunLog"></div>
 			</div>
@@ -925,7 +987,10 @@ sidebar.addPanel({
 					<button id="humpExtraAddTailButton" type="button" class="humpSmallButton">Добавить</button>
 					<button id="humpExtraAddHeadButton" type="button" class="humpSmallButton">В голову</button>
 				</div>
-				<button id="humpExtraRunButton" type="button" class="humpRunButton">Роспуск</button>
+				<div id="humpExtraRunRow" class="humpRunRow">
+					<button id="humpExtraRunButton" type="button" class="humpRunButton">Роспуск</button>
+					<button id="humpExtraPauseButton" type="button" class="humpPauseButton" title="Пауза">II</button>
+				</div>
 				<div id="humpExtraStatus" class="humpStatus"></div>
 				<div id="humpExtraRunLog" class="humpRunLog"></div>
 			</div>
@@ -987,11 +1052,14 @@ sidebar.addPanel({
 						<button id="humpReverseTrainButton" type="button" class="humpSmallButton">Reverse</button>
 					</div>
 					<table id="humpAutoTable">
-						<thead><tr><th>Cut #</th><th>Track</th><th>Cars</th><th>Dest.</th></tr></thead>
+						<thead><tr><th>Cut #</th><th>Track</th><th>Cars</th><th>Dest.</th><th class="humpAutoActionCol"></th></tr></thead>
 						<tbody id="humpAutoTableBody"></tbody>
 					</table>
 				</div>
-				<button id="humpRunButton" type="button" class="humpRunButton">Hump</button>
+				<div id="humpRunRow" class="humpRunRow">
+					<button id="humpRunButton" type="button" class="humpRunButton">Hump</button>
+					<button id="humpPauseButton" type="button" class="humpPauseButton" title="Pause">II</button>
+				</div>
 				<div id="humpStatus" class="humpStatus"></div>
 				<div id="humpRunLog" class="humpRunLog"></div>
 			</div>
@@ -1021,7 +1089,10 @@ sidebar.addPanel({
 					<button id="humpExtraAddTailButton" type="button" class="humpSmallButton">Add</button>
 					<button id="humpExtraAddHeadButton" type="button" class="humpSmallButton">To head</button>
 				</div>
-				<button id="humpExtraRunButton" type="button" class="humpRunButton">Hump</button>
+				<div id="humpExtraRunRow" class="humpRunRow">
+					<button id="humpExtraRunButton" type="button" class="humpRunButton">Hump</button>
+					<button id="humpExtraPauseButton" type="button" class="humpPauseButton" title="Pause">II</button>
+				</div>
 				<div id="humpExtraStatus" class="humpStatus"></div>
 				<div id="humpExtraRunLog" class="humpRunLog"></div>
 			</div>
@@ -1063,7 +1134,7 @@ let humpState = null;
 let humpStateSignature = '';
 let humpPickMode = null;
 let humpBusy = false;
-let humpPlanSendTimer = null;
+
 let humpStartHighlight = null;
 let humpDestHighlights = [];
 let humpMode = 'route';
@@ -1076,9 +1147,10 @@ let humpAllStationPaths = {};
 let humpTrainPickMode = false;
 let humpPrepareMode = false;
 let humpAutoCars = [];
-let humpAutoAllCuts = [];
+
 let humpAutoCuts = [];
 let humpAutoReversed = false;
+let humpCutSplitState = null;
 
 const HUMP_EXTRA_STORAGE_KEY = 'gorka.hump.extra.v1';
 let humpExtraPlan = { start: null, destinations: [], cuts: [] };
@@ -1137,6 +1209,10 @@ function saveHumpSettings() {
 
 function humpIsActive() {
 	return !!(humpState && humpState.active);
+}
+
+function humpIsPaused(state) {
+	return !!(state && state.active && state.paused);
 }
 
 // Only the dispatcher who started the hump may control or stop it.
@@ -1219,7 +1295,19 @@ function humpActivePlanPayload() {
 	return {
 		start: humpState.start || '',
 		destinations: humpActiveDestinations().slice(),
-		cuts: humpActiveCuts().map(cut => ({ id: cut.id, number: cut.number, track: cut.track })),
+		cuts: humpActiveCuts().map(cut => {
+			const base = { id: cut.id, number: cut.number, track: cut.track };
+			const guids = Array.isArray(cut.guids) ? cut.guids : [];
+			if (guids.length === 0)
+				return base;
+			return {
+				...base,
+				cars: cut.cars,
+				length: cut.length,
+				destination: cut.destination || '',
+				guids: guids.slice(),
+			};
+		}),
 	};
 }
 
@@ -1314,6 +1402,320 @@ async function forceHumpJunction(junctionId, extra) {
 	}
 }
 
+let humpTransferDialogExtra = false;
+let humpTransferRequestCurrent = null;
+let humpTransferRequestModalKey = null;
+
+function humpTransferBase(extra) {
+	return extra ? '/hump/extra' : '/hump';
+}
+
+function applyHumpStateFor(extra, data) {
+	if (extra)
+		applyHumpExtraState(data);
+	else
+		applyHumpState(data);
+}
+
+async function runHumpTransferAction(extra, subAction, payload, okRu, okEn) {
+	try {
+		const response = await fetch(new URL(`${humpTransferBase(extra)}/transfer/${subAction}`, location), {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(payload || {}),
+		});
+		const data = await response.json().catch(() => null);
+		if (!response.ok)
+			throw new Error((data && data.error) || `HTTP ${response.status}`);
+		if (data)
+			applyHumpStateFor(extra, data);
+		if (okRu && okEn)
+			showRouteBanner(TXT(okRu, okEn), 'ok', 4000);
+		return true;
+	} catch (error) {
+		showRouteBanner(
+			TXT(`Не удалось выполнить действие с роспуском: ${error.message}`, `Failed to perform hump transfer action: ${error.message}`),
+			'error', 7000);
+		return false;
+	}
+}
+
+function requestHumpTransfer(extra) {
+	return runHumpTransferAction(extra, 'request', {},
+		'Запрос на управление отправлен владельцу', 'Control request sent to the owner');
+}
+
+function claimHumpTransfer(extra) {
+	return runHumpTransferAction(extra, 'claim', {},
+		'Вы взяли роспуск на себя', 'You took over the hump');
+}
+
+function cancelHumpTransfer(extra, requestId) {
+	if (!requestId)
+		return;
+	return runHumpTransferAction(extra, 'cancel', { id: requestId },
+		'Запрос отменён', 'Request cancelled');
+}
+
+async function respondHumpTransfer(extra, requestId, accept) {
+	const ok = await runHumpTransferAction(extra, 'respond', { id: requestId, accept: accept },
+		accept ? 'Роспуск принят' : 'Запрос отклонён',
+		accept ? 'Hump accepted' : 'Request declined');
+	syncHumpTransferRequestModal();
+	return ok;
+}
+
+function ensureHumpTransferRequestModal() {
+	let modal = document.getElementById('humpTransferRequestModal');
+	if (modal !== null)
+		return modal;
+	modal = document.createElement('div');
+	modal.id = 'humpTransferRequestModal';
+	modal.className = 'humpSplitModal';
+	modal.style.display = 'none';
+	modal.innerHTML = `
+		<div class="humpSplitDialog humpTransferDialog">
+			<div class="humpSplitHeader">
+				<span id="humpTransferRequestTitle"></span>
+			</div>
+			<div class="humpTransferMessage" id="humpTransferRequestText"></div>
+			<div class="humpSplitFooter">
+				<button id="humpTransferDecline" type="button" class="humpSplitButton"></button>
+				<button id="humpTransferAccept" type="button" class="humpSplitButton humpSplitSave"></button>
+			</div>
+		</div>`;
+	document.body.appendChild(modal);
+	modal.querySelector('#humpTransferDecline').addEventListener('click', () => {
+		const current = humpTransferRequestCurrent;
+		if (current)
+			respondHumpTransfer(current.extra, current.request.id, false);
+	});
+	modal.querySelector('#humpTransferAccept').addEventListener('click', () => {
+		const current = humpTransferRequestCurrent;
+		if (current)
+			respondHumpTransfer(current.extra, current.request.id, true);
+	});
+	return modal;
+}
+
+function findIncomingHumpTransfer() {
+	for (const extra of [false, true]) {
+		const state = extra ? humpExtraState : humpState;
+		if (!state || !state.active || !state.paused)
+			continue;
+		const list = Array.isArray(state.incomingTransfers) ? state.incomingTransfers : [];
+		if (list.length > 0)
+			return { extra, request: list[0] };
+	}
+	return null;
+}
+
+function syncHumpTransferRequestModal() {
+	const found = findIncomingHumpTransfer();
+	const modal = document.getElementById('humpTransferRequestModal');
+	if (!found) {
+		humpTransferRequestCurrent = null;
+		humpTransferRequestModalKey = null;
+		if (modal !== null)
+			modal.style.display = 'none';
+		return;
+	}
+	const key = `${found.extra ? 'extra' : 'main'}:${found.request.id}`;
+	if (humpTransferRequestModalKey === key && modal !== null && modal.style.display !== 'none')
+		return;
+	humpTransferRequestCurrent = found;
+	humpTransferRequestModalKey = key;
+	const dialog = ensureHumpTransferRequestModal();
+	const from = found.request.from || '?';
+	const isOffer = found.request.kind === 'offer';
+	dialog.querySelector('#humpTransferRequestTitle').textContent = TXT('Передача роспуска', 'Hump transfer');
+	dialog.querySelector('#humpTransferRequestText').textContent = isOffer
+		? TXT(`Диспетчер ${from} предлагает вам принять роспуск. Принять управление?`, `Dispatcher ${from} offers you the hump. Accept control?`)
+		: TXT(`Диспетчер ${from} просит передать ему управление роспуском. Принять?`, `Dispatcher ${from} requests control of the hump. Accept?`);
+	dialog.querySelector('#humpTransferAccept').textContent = TXT('Принять', 'Accept');
+	dialog.querySelector('#humpTransferDecline').textContent = TXT('Отклонить', 'Decline');
+	dialog.style.display = 'flex';
+}
+
+function ensureHumpTransferDialog() {
+	let modal = document.getElementById('humpTransferDialog');
+	if (modal !== null)
+		return modal;
+	modal = document.createElement('div');
+	modal.id = 'humpTransferDialog';
+	modal.className = 'humpSplitModal';
+	modal.style.display = 'none';
+	modal.innerHTML = `
+		<div class="humpSplitDialog humpTransferDialog">
+			<div class="humpSplitHeader">
+				<span id="humpTransferDialogTitle"></span>
+				<button id="humpTransferDialogClose" type="button" class="humpSplitClose">×</button>
+			</div>
+			<div class="humpTransferMessage">
+				<label for="humpTransferTargetSelect" id="humpTransferTargetLabel"></label>
+				<select id="humpTransferTargetSelect"></select>
+			</div>
+			<div class="humpSplitFooter">
+				<button id="humpTransferDialogCancel" type="button" class="humpSplitButton"></button>
+				<button id="humpTransferDialogSend" type="button" class="humpSplitButton humpSplitSave"></button>
+			</div>
+		</div>`;
+	document.body.appendChild(modal);
+	modal.addEventListener('click', event => {
+		if (event.target === modal)
+			modal.style.display = 'none';
+	});
+	modal.querySelector('#humpTransferDialogClose').addEventListener('click', () => {
+		modal.style.display = 'none';
+	});
+	modal.querySelector('#humpTransferDialogCancel').addEventListener('click', () => {
+		modal.style.display = 'none';
+	});
+	modal.querySelector('#humpTransferDialogSend').addEventListener('click', async () => {
+		const select = document.getElementById('humpTransferTargetSelect');
+		const target = select && select.value;
+		if (!target)
+			return;
+		modal.style.display = 'none';
+		await runHumpTransferAction(humpTransferDialogExtra, 'offer', { target },
+			`Предложение передано диспетчеру ${target}`, `Offer sent to dispatcher ${target}`);
+	});
+	return modal;
+}
+
+async function openHumpTransferDialog(extra) {
+	const state = extra ? humpExtraState : humpState;
+	if (!state || !state.active || !state.paused || !humpCanControl(state))
+		return;
+	humpTransferDialogExtra = extra;
+	const modal = ensureHumpTransferDialog();
+	modal.querySelector('#humpTransferDialogTitle').textContent = TXT('Передача роспуска', 'Transfer hump');
+	modal.querySelector('#humpTransferTargetLabel').textContent = TXT('Выберите диспетчера:', 'Choose a dispatcher:');
+	modal.querySelector('#humpTransferDialogCancel').textContent = TXT('Отмена', 'Cancel');
+	modal.querySelector('#humpTransferDialogSend').textContent = TXT('Передать', 'Transfer');
+	const select = modal.querySelector('#humpTransferTargetSelect');
+	const send = modal.querySelector('#humpTransferDialogSend');
+	select.innerHTML = '';
+	select.disabled = true;
+	send.disabled = true;
+	modal.style.display = 'flex';
+	try {
+		const response = await fetch(new URL('/dispatchers', location));
+		const names = await response.json().catch(() => null);
+		const self = state.user || '';
+		const list = Array.isArray(names) ? names.filter(name => name && name !== self) : [];
+		if (list.length === 0) {
+			const option = document.createElement('option');
+			option.value = '';
+			option.textContent = TXT('Нет других диспетчеров онлайн', 'No other dispatchers online');
+			select.appendChild(option);
+			return;
+		}
+		for (const name of list) {
+			const option = document.createElement('option');
+			option.value = name;
+			option.textContent = name;
+			select.appendChild(option);
+		}
+		select.disabled = false;
+		send.disabled = false;
+	} catch (error) {
+		const option = document.createElement('option');
+		option.value = '';
+		option.textContent = TXT('Не удалось получить список диспетчеров', 'Failed to load dispatchers');
+		select.appendChild(option);
+	}
+}
+
+function appendHumpTransferControls(container, state, extra) {
+	if (!state || !state.active)
+		return;
+
+	const ownerName = humpOwner(state);
+	const owner = ownerName || '?';
+	const paused = humpIsPaused(state);
+	const canControl = humpCanControl(state);
+	const ownerOnline = state.ownerOnline !== false;
+
+	if (ownerName && !ownerOnline) {
+		const remaining = Math.max(0, Math.ceil(Number(state.ownerOfflineRemaining) || 0));
+		const offline = document.createElement('div');
+		offline.className = 'humpStatusOffline';
+		if (!paused) {
+			offline.textContent = TXT(
+				`Владелец ${owner} не в сети. Автопауза через ${remaining} с.`,
+				`Owner ${owner} is offline. Auto-pause in ${remaining} s.`);
+		} else if (state.claimAvailable) {
+			offline.textContent = TXT(
+				`Владелец ${owner} не в сети. Вы можете взять управление на себя.`,
+				`Owner ${owner} is offline. You can take over now.`);
+		} else {
+			offline.textContent = TXT(
+				`Владелец ${owner} не в сети. Взять управление можно через ${remaining} с.`,
+				`Owner ${owner} is offline. Takeover available in ${remaining} s.`);
+		}
+		container.appendChild(offline);
+	}
+
+	if (!paused)
+		return;
+
+	const row = document.createElement('div');
+	row.className = 'humpTransferRow';
+	const outgoing = Array.isArray(state.outgoingTransfers) ? state.outgoingTransfers : [];
+
+	const makeLink = (ru, en, cls, handler) => {
+		const link = document.createElement('button');
+		link.type = 'button';
+		link.className = `humpLinkButton${cls ? ` ${cls}` : ''}`;
+		link.textContent = TXT(ru, en);
+		link.addEventListener('click', handler);
+		return link;
+	};
+
+	if (canControl) {
+		row.appendChild(makeLink('Передать роспуск', 'Transfer hump', '', () => openHumpTransferDialog(extra)));
+		const offer = outgoing.find(item => item.kind === 'offer');
+		if (offer) {
+			const waiting = document.createElement('span');
+			waiting.className = 'humpTransferNote';
+			waiting.textContent = TXT(`Предложение: ${offer.to}`, `Offer: ${offer.to}`);
+			row.appendChild(waiting);
+			row.appendChild(makeLink('Отменить', 'Cancel', '', () => cancelHumpTransfer(extra, offer.id)));
+		}
+	} else if (state.claimAvailable) {
+		row.appendChild(makeLink('Взять роспуск', 'Take over', 'humpLinkClaim', () => claimHumpTransfer(extra)));
+	} else if (ownerOnline) {
+		const request = outgoing.find(item => item.kind === 'request');
+		if (request) {
+			const waiting = document.createElement('span');
+			waiting.className = 'humpTransferNote';
+			waiting.textContent = TXT('Запрос на управление отправлен', 'Control request sent');
+			row.appendChild(waiting);
+			row.appendChild(makeLink('Отменить', 'Cancel', '', () => cancelHumpTransfer(extra, request.id)));
+		} else {
+			row.appendChild(makeLink('Запросить управление', 'Request control', '', () => requestHumpTransfer(extra)));
+		}
+	}
+
+	if (row.childElementCount > 0)
+		container.appendChild(row);
+}
+
+function notifyHumpClaimAvailable(previous, data) {
+	if (!data || !data.active || !data.paused || !data.claimAvailable || !data.owner || !data.user)
+		return;
+	if (data.owner === data.user)
+		return;
+	if (previous && previous.active && previous.paused && previous.claimAvailable
+		&& previous.owner === data.owner && previous.user === data.user)
+		return;
+	showRouteBanner(
+		TXT(`Владелец роспуска ${data.owner} отключился, вы можете взять управление на себя.`,
+			`Hump owner ${data.owner} is offline — you can take over the hump.`),
+		'info', 10000);
+}
+
 function renderHumpStatus() {
 	const status = document.getElementById('humpStatus');
 	if (status === null)
@@ -1379,6 +1781,7 @@ function renderHumpStatus() {
 		status.appendChild(hint);
 	}
 
+	appendHumpTransferControls(status, humpState, false);
 	appendHumpSwitchActions(status, humpState, false);
 }
 
@@ -1429,7 +1832,13 @@ function renderHumpLog() {
 
 function renderHumpPanel() {
 	const active = humpIsActive();
-	const auto = humpMode === 'auto';
+	const canControl = humpCanControl(humpState);
+	const paused = humpIsPaused(humpState);
+	const canEditActive = active && paused && canControl;
+	const serverMode = active && humpState && (humpState.mode === 'auto' || humpState.mode === 'route')
+		? humpState.mode
+		: null;
+	const auto = serverMode !== null ? serverMode === 'auto' : humpMode === 'auto';
 	const start = humpDisplayStart();
 	const destinations = humpDisplayDestinations();
 	const cuts = humpDisplayCuts();
@@ -1461,8 +1870,11 @@ function renderHumpPanel() {
 		assignmentsBody.style.display = humpAssignmentsOpen ? 'block' : 'none';
 
 	const operationsToggle = document.getElementById('humpOperationsToggle');
-	if (operationsToggle !== null)
+	if (operationsToggle !== null) {
 		operationsToggle.textContent = humpOperationsOpen ? TXT('Расформирование (основное) ▴', 'Hump (main) ▴') : TXT('Расформирование (основное) ▾', 'Hump (main) ▾');
+		operationsToggle.classList.toggle('humpToggleRunning', active && !paused);
+		operationsToggle.classList.toggle('humpTogglePaused', active && paused);
+	}
 	const operationsBody = document.getElementById('humpOperationsBody');
 	if (operationsBody !== null)
 		operationsBody.style.display = humpOperationsOpen ? 'block' : 'none';
@@ -1496,7 +1908,7 @@ function renderHumpPanel() {
 			remove.className = 'humpDestRemove';
 			remove.textContent = '×';
 			remove.title = TXT('Убрать путь', 'Remove track');
-			remove.disabled = active;
+			remove.disabled = active && !canEditActive;
 			remove.addEventListener('click', () => removeHumpDestination(trackId));
 
 			chip.append(label, remove);
@@ -1517,7 +1929,7 @@ function renderHumpPanel() {
 
 			const trackCell = document.createElement('td');
 			const select = document.createElement('select');
-			select.disabled = active && cut.id === currentCutId;
+			select.disabled = active && (cut.id === currentCutId || !canControl);
 			const emptyOption = document.createElement('option');
 			emptyOption.value = '';
 			emptyOption.textContent = '—';
@@ -1538,12 +1950,12 @@ function renderHumpPanel() {
 			remove.className = 'humpCutRemove';
 			remove.textContent = '×';
 			remove.title = TXT('Удалить отцеп', 'Delete cut');
-			remove.disabled = active && cut.id === currentCutId;
+			remove.disabled = active && (cut.id === currentCutId || !canControl);
 			remove.addEventListener('click', () => deleteHumpCut(cut.id));
 			actionCell.appendChild(remove);
 
 			row.append(numberCell, trackCell, actionCell);
-			if (active && cut.id !== currentCutId) {
+			if (active && canControl && cut.id !== currentCutId) {
 				row.classList.add('humpCutSelectable');
 				row.title = TXT('Сделать текущим', 'Make current');
 				row.addEventListener('click', event => {
@@ -1572,13 +1984,13 @@ function renderHumpPanel() {
 
 	const pickDest = document.getElementById('humpPickDestButton');
 	if (pickDest !== null) {
-		pickDest.disabled = active;
+		pickDest.disabled = active && !canEditActive;
 		pickDest.classList.toggle('humpActionActive', humpPickMode === 'dest');
 	}
 
 	const addTail = document.getElementById('humpAddTailButton');
 	if (addTail !== null)
-		addTail.disabled = false;
+		addTail.disabled = active && !canControl;
 
 	const addHead = document.getElementById('humpAddHeadButton');
 	if (addHead !== null)
@@ -1587,7 +1999,6 @@ function renderHumpPanel() {
 	const run = document.getElementById('humpRunButton');
 	if (run !== null) {
 		const owner = humpOwner(humpState);
-		const canControl = humpCanControl(humpState);
 		run.classList.toggle('humpRunActive', active);
 		run.classList.toggle('humpRunOwned', active && !canControl);
 		run.disabled = humpBusy || (!active && !canStartHump()) || (active && !canControl);
@@ -1601,6 +2012,16 @@ function renderHumpPanel() {
 					: TXT('Заполните путь начала, пути окончания и таблицу', 'Fill in the start track, destination tracks and the table')));
 	}
 
+	const pause = document.getElementById('humpPauseButton');
+	if (pause !== null) {
+		pause.disabled = humpBusy || !active || !canControl;
+		pause.classList.toggle('humpPauseActive', paused);
+		pause.textContent = paused ? '▶' : 'II';
+		pause.title = paused
+			? TXT('Продолжить роспуск', 'Resume hump')
+			: TXT('Поставить роспуск на паузу', 'Pause hump');
+	}
+
 	const selectTrain = document.getElementById('humpSelectTrainButton');
 	if (selectTrain !== null) {
 		selectTrain.disabled = active;
@@ -1608,8 +2029,14 @@ function renderHumpPanel() {
 	}
 
 	const reverseTrain = document.getElementById('humpReverseTrainButton');
-	if (reverseTrain !== null)
-		reverseTrain.disabled = active || humpAutoCuts.length === 0;
+	if (reverseTrain !== null) {
+		if (active) {
+			const remaining = humpActiveCuts().length;
+			reverseTrain.disabled = !canEditActive || remaining <= 1;
+		} else {
+			reverseTrain.disabled = humpAutoCuts.length === 0;
+		}
+	}
 
 	if (auto) {
 		renderHumpAutoTable();
@@ -1664,6 +2091,8 @@ function handleHumpTrackPick(trackId) {
 		return;
 
 	if (humpPickMode === 'start') {
+		if (humpIsActive())
+			return;
 		humpPlan.start = trackId;
 		saveHumpSettings();
 		setHumpPickMode(null);
@@ -1671,6 +2100,21 @@ function handleHumpTrackPick(trackId) {
 		renderHumpPanel();
 		updateHumpHighlights();
 		showRouteBanner(TXT(`Путь начала: <b>${trackDisplayName(trackId)}</b>`, `Start track: <b>${trackDisplayName(trackId)}</b>`), 'ok', 4000);
+		return;
+	}
+
+	if (humpIsActive()) {
+		if (!(humpState && humpState.paused && humpCanControl(humpState)))
+			return;
+		if (!Array.isArray(humpState.destinations))
+			humpState.destinations = [];
+		if (!humpState.destinations.includes(trackId)) {
+			humpState.destinations.push(trackId);
+			sendActiveHumpPlan();
+			renderHumpPanel();
+			updateHumpHighlights();
+			showRouteBanner(TXT(`Добавлен путь: <b>${trackDisplayName(trackId)}</b>`, `Track added: <b>${trackDisplayName(trackId)}</b>`), 'ok', 2500);
+		}
 		return;
 	}
 
@@ -1687,8 +2131,17 @@ function handleHumpTrackPick(trackId) {
 }
 
 function removeHumpDestination(trackId) {
-	if (humpIsActive())
+	if (humpIsActive()) {
+		if (!(humpState && humpState.paused && humpCanControl(humpState)))
+			return;
+		if (Array.isArray(humpState.destinations)) {
+			humpState.destinations = humpState.destinations.filter(track => track !== trackId);
+			sendActiveHumpPlan();
+			renderHumpPanel();
+			updateHumpHighlights();
+		}
 		return;
+	}
 	humpPlan.destinations = humpPlan.destinations.filter(track => track !== trackId);
 	for (const cut of humpPlan.cuts) {
 		if (cut.track === trackId)
@@ -1711,7 +2164,7 @@ function removeHumpDestination(trackId) {
 
 function addHumpCut(toHead) {
 	const active = humpIsActive();
-	if (active && toHead)
+	if (active && (!humpCanControl(humpState) || toHead))
 		return;
 
 	const cuts = active ? humpActiveCuts() : humpPlan.cuts;
@@ -1737,6 +2190,8 @@ function addHumpCut(toHead) {
 
 function setHumpCutTrack(cutId, trackId) {
 	if (humpIsActive()) {
+		if (!humpCanControl(humpState))
+			return;
 		const cut = humpActiveCuts().find(item => item.id === cutId);
 		if (cut === null || cut === undefined)
 			return;
@@ -1755,6 +2210,8 @@ function setHumpCutTrack(cutId, trackId) {
 
 function deleteHumpCut(cutId) {
 	if (humpIsActive()) {
+		if (!humpCanControl(humpState))
+			return;
 		const cuts = humpActiveCuts();
 		if (cuts.length === 0 || cuts[0].id === cutId)
 			return;
@@ -1769,8 +2226,6 @@ function deleteHumpCut(cutId) {
 }
 
 async function sendHumpPlan() {
-	clearTimeout(humpPlanSendTimer);
-	humpPlanSendTimer = null;
 	try {
 		const response = await fetch(new URL('/hump/plan', location), {
 			method: 'POST',
@@ -1811,11 +2266,6 @@ async function sendActiveHumpPlan() {
 	} catch (error) {
 		console.warn('Failed to update hump plan', error);
 	}
-}
-
-function scheduleHumpPlanSave() {
-	clearTimeout(humpPlanSendTimer);
-	humpPlanSendTimer = setTimeout(sendHumpPlan, 250);
 }
 
 async function startHump() {
@@ -1879,9 +2329,75 @@ async function stopHump() {
 	}
 }
 
+async function setHumpPaused(paused, extra) {
+	const busy = extra ? humpExtraBusy : humpBusy;
+	if (busy)
+		return;
+	if (extra)
+		humpExtraBusy = true;
+	else
+		humpBusy = true;
+	if (extra)
+		renderHumpExtraPanel();
+	else
+		renderHumpPanel();
+	try {
+		const path = extra ? '/hump/extra/pause' : '/hump/pause';
+		const response = await fetch(new URL(path, location), {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ paused: paused }),
+		});
+		const data = await response.json().catch(() => null);
+		if (!response.ok) {
+			showRouteBanner((data && data.error) || TXT('Не удалось изменить паузу роспуска', 'Failed to change hump pause'), 'error', 6000);
+			if (extra)
+				await refreshHumpExtraState();
+			else
+				await refreshHumpState();
+			return;
+		}
+		if (data) {
+			if (extra)
+				applyHumpExtraState(data);
+			else
+				applyHumpState(data);
+		}
+		showRouteBanner(
+			paused
+				? TXT('Роспуск поставлен на паузу', 'Hump paused')
+				: TXT('Роспуск продолжен', 'Hump resumed'),
+			'info', 3000);
+	} catch (error) {
+		showRouteBanner(TXT(`Не удалось изменить паузу роспуска: ${error.message}`, `Failed to change hump pause: ${error.message}`), 'error', 6000);
+	} finally {
+		if (extra)
+			humpExtraBusy = false;
+		else
+			humpBusy = false;
+		if (extra)
+			renderHumpExtraPanel();
+		else
+			renderHumpPanel();
+	}
+}
+
+function toggleHumpPause(extra) {
+	const state = extra ? humpExtraState : humpState;
+	if (!state || !state.active)
+		return;
+	setHumpPaused(!state.paused, extra);
+}
+
 async function selectHumpCut(cutId, extra) {
 	if (!cutId)
 		return;
+	if (extra) {
+		if (humpExtraIsActive() && !humpCanControl(humpExtraState))
+			return;
+	} else if (humpIsActive() && !humpCanControl(humpState)) {
+		return;
+	}
 	const path = extra ? '/hump/extra/select' : '/hump/select';
 	try {
 		const response = await fetch(new URL(path, location), {
@@ -1929,6 +2445,9 @@ function applyHumpState(data) {
 
 	const signature = JSON.stringify([
 		data.active,
+		data.paused,
+		data.mode,
+		data.canReorderAll,
 		data.finished,
 		data.start,
 		data.destinations,
@@ -1939,13 +2458,20 @@ function applyHumpState(data) {
 		data.user,
 		data.status,
 		Array.isArray(data.junctions)
-			? data.junctions.map(j => `${j.id}:${j.state}:${j.failed}`)
+			? data.junctions.map(j => `${j.id}:${j.state}:${j.failed}:${j.reserved}`)
 			: null,
 	]);
 	const needRender = signature !== humpStateSignature;
+	const previousState = humpState;
 	const wasActive = !!(humpState && humpState.active);
 	humpState = data;
 	humpStateSignature = signature;
+	if (humpCutSplitState
+		&& ((data.active && (!data.paused || !humpCanControl(data))) || (!data.active && wasActive)))
+		closeHumpCutSplitModal();
+	notifyHumpClaimAvailable(previousState, data);
+	applyHumpJunctionReservations();
+	syncHumpTransferRequestModal();
 	updateHumpRouteHighlight(data);
 
 	if (data.active && !wasActive && humpPrepareMode)
@@ -2132,6 +2658,7 @@ function renderHumpExtraStatus() {
 		status.appendChild(hint);
 	}
 
+	appendHumpTransferControls(status, humpExtraState, true);
 	appendHumpSwitchActions(status, humpExtraState, true);
 }
 
@@ -2163,14 +2690,19 @@ function renderHumpExtraLog() {
 
 function renderHumpExtraPanel() {
 	const active = humpExtraIsActive();
+	const canControl = humpCanControl(humpExtraState);
+	const paused = humpIsPaused(humpExtraState);
 	const start = humpExtraDisplayStart();
 	const destinations = humpExtraDisplayDestinations();
 	const cuts = humpExtraDisplayCuts();
 	const currentCutId = active && humpExtraState ? humpExtraState.currentCutId : null;
 
 	const toggle = document.getElementById('humpExtraToggle');
-	if (toggle !== null)
+	if (toggle !== null) {
 		toggle.textContent = humpExtraOpen ? TXT('Расформирование (доп) ▴', 'Hump (extra) ▴') : TXT('Расформирование (доп) ▾', 'Hump (extra) ▾');
+		toggle.classList.toggle('humpToggleRunning', active && !paused);
+		toggle.classList.toggle('humpTogglePaused', active && paused);
+	}
 	const body = document.getElementById('humpExtraBody');
 	if (body !== null)
 		body.style.display = humpExtraOpen ? 'block' : 'none';
@@ -2225,7 +2757,7 @@ function renderHumpExtraPanel() {
 
 			const trackCell = document.createElement('td');
 			const select = document.createElement('select');
-			select.disabled = active && cut.id === currentCutId;
+			select.disabled = active && (cut.id === currentCutId || !canControl);
 			const emptyOption = document.createElement('option');
 			emptyOption.value = '';
 			emptyOption.textContent = '—';
@@ -2246,12 +2778,12 @@ function renderHumpExtraPanel() {
 			remove.className = 'humpCutRemove';
 			remove.textContent = '×';
 			remove.title = TXT('Удалить отцеп', 'Delete cut');
-			remove.disabled = active && cut.id === currentCutId;
+			remove.disabled = active && (cut.id === currentCutId || !canControl);
 			remove.addEventListener('click', () => deleteHumpExtraCut(cut.id));
 			actionCell.appendChild(remove);
 
 			row.append(numberCell, trackCell, actionCell);
-			if (active && cut.id !== currentCutId) {
+			if (active && canControl && cut.id !== currentCutId) {
 				row.classList.add('humpCutSelectable');
 				row.title = TXT('Сделать текущим', 'Make current');
 				row.addEventListener('click', event => {
@@ -2279,7 +2811,7 @@ function renderHumpExtraPanel() {
 
 	const addTail = document.getElementById('humpExtraAddTailButton');
 	if (addTail !== null)
-		addTail.disabled = false;
+		addTail.disabled = active && !canControl;
 
 	const addHead = document.getElementById('humpExtraAddHeadButton');
 	if (addHead !== null)
@@ -2288,7 +2820,6 @@ function renderHumpExtraPanel() {
 	const run = document.getElementById('humpExtraRunButton');
 	if (run !== null) {
 		const owner = humpOwner(humpExtraState);
-		const canControl = humpCanControl(humpExtraState);
 		run.classList.toggle('humpRunActive', active);
 		run.classList.toggle('humpRunOwned', active && !canControl);
 		run.disabled = humpExtraBusy || (!active && !canStartHumpExtra()) || (active && !canControl);
@@ -2298,6 +2829,16 @@ function renderHumpExtraPanel() {
 			: (canStartHumpExtra()
 				? TXT('Начать роспуск', 'Start hump')
 				: TXT('Заполните путь начала, пути окончания и таблицу', 'Fill in the start track, destination tracks and the table'));
+	}
+
+	const pause = document.getElementById('humpExtraPauseButton');
+	if (pause !== null) {
+		pause.disabled = humpExtraBusy || !active || !canControl;
+		pause.classList.toggle('humpPauseActive', paused);
+		pause.textContent = paused ? '▶' : 'II';
+		pause.title = paused
+			? TXT('Продолжить роспуск', 'Resume hump')
+			: TXT('Поставить роспуск на паузу', 'Pause hump');
 	}
 
 	renderHumpExtraStatus();
@@ -2405,7 +2946,7 @@ function removeHumpExtraDestination(trackId) {
 
 function addHumpExtraCut(toHead) {
 	const active = humpExtraIsActive();
-	if (active && toHead)
+	if (active && (!humpCanControl(humpExtraState) || toHead))
 		return;
 
 	const cuts = active ? humpExtraActiveCuts() : humpExtraPlan.cuts;
@@ -2431,6 +2972,8 @@ function addHumpExtraCut(toHead) {
 
 function setHumpExtraCutTrack(cutId, trackId) {
 	if (humpExtraIsActive()) {
+		if (!humpCanControl(humpExtraState))
+			return;
 		const cut = humpExtraActiveCuts().find(item => item.id === cutId);
 		if (cut === null || cut === undefined)
 			return;
@@ -2449,6 +2992,8 @@ function setHumpExtraCutTrack(cutId, trackId) {
 
 function deleteHumpExtraCut(cutId) {
 	if (humpExtraIsActive()) {
+		if (!humpCanControl(humpExtraState))
+			return;
 		const cuts = humpExtraActiveCuts();
 		if (cuts.length === 0 || cuts[0].id === cutId)
 			return;
@@ -2592,6 +3137,9 @@ function applyHumpExtraState(data) {
 
 	const signature = JSON.stringify([
 		data.active,
+		data.paused,
+		data.mode,
+		data.canReorderAll,
 		data.finished,
 		data.start,
 		data.destinations,
@@ -2602,12 +3150,16 @@ function applyHumpExtraState(data) {
 		data.user,
 		data.status,
 		Array.isArray(data.junctions)
-			? data.junctions.map(j => `${j.id}:${j.state}:${j.failed}`)
+			? data.junctions.map(j => `${j.id}:${j.state}:${j.failed}:${j.reserved}`)
 			: null,
 	]);
 	const needRender = signature !== humpExtraStateSignature;
+	const previousState = humpExtraState;
 	humpExtraState = data;
 	humpExtraStateSignature = signature;
+	notifyHumpClaimAvailable(previousState, data);
+	applyHumpJunctionReservations();
+	syncHumpTransferRequestModal();
 
 	if (needRender) {
 		renderHumpExtraPanel();
@@ -3142,15 +3694,349 @@ function applyHumpDefaultMappings() {
 	}
 }
 
+function renumberHumpAutoCuts() {
+	humpAutoCuts.forEach((cut, index) => {
+		cut.number = index + 1;
+		const cars = Array.isArray(cut.cars) ? cut.cars : [];
+		const length = cars.reduce((sum, car) => sum + (Number(car && car.length) || 0), 0);
+		cut.carsCount = cars.length;
+		cut.conditionalCars = Math.ceil(length / standardCarLength);
+	});
+}
+
+function deleteHumpAutoCut(cutId) {
+	const index = humpAutoCuts.findIndex(item => item.id === cutId);
+	if (index < 0)
+		return;
+	const cuts = humpAutoCuts.map(cut => ({
+		...cut,
+		cars: Array.isArray(cut.cars) ? cut.cars.slice() : [],
+	}));
+	const [removed] = cuts.splice(index, 1);
+	if (removed && removed.cars.length > 0) {
+		if (index > 0 && cuts[index - 1])
+			cuts[index - 1].cars.push(...removed.cars);
+		else if (cuts.length > 0)
+			cuts[0].cars.unshift(...removed.cars);
+	}
+	humpAutoCuts = cuts;
+	renumberHumpAutoCuts();
+	renderHumpPanel();
+}
+
+function renumberActiveAutoCuts(cuts) {
+	if (cuts.length === 0)
+		return;
+	const activeIds = new Set(humpActiveCuts().map(cut => cut.id));
+	const log = humpState && Array.isArray(humpState.log) ? humpState.log : [];
+	const pastCount = log.filter(entry => !activeIds.has(entry.id)).length;
+	const base = pastCount + 1;
+	cuts.forEach((cut, index) => {
+		cut.number = base + index;
+		cut.cars = Array.isArray(cut.guids) ? cut.guids.length : (Number(cut.cars) || 0);
+	});
+}
+
+function getActiveCutsForEdit() {
+	return humpActiveCuts().map(cut => ({
+		...cut,
+		guids: Array.isArray(cut.guids) ? cut.guids.slice() : [],
+		cars: Array.isArray(cut.guids) ? cut.guids.length : (Number(cut.cars) || 0),
+	}));
+}
+
+function deleteActiveAutoCut(cutId) {
+	if (!(humpIsActive() && humpState && humpState.paused && humpCanControl(humpState)))
+		return;
+	const cuts = getActiveCutsForEdit();
+	const index = cuts.findIndex(item => item.id === cutId);
+	if (index <= 0)
+		return;
+	const [removed] = cuts.splice(index, 1);
+	if (removed && removed.guids.length > 0 && cuts[index - 1]) {
+		cuts[index - 1].guids.push(...removed.guids);
+		cuts[index - 1].cars = cuts[index - 1].guids.length;
+	}
+	renumberActiveAutoCuts(cuts);
+	humpState.cuts = cuts;
+	renderHumpPanel();
+	sendActiveHumpPlan();
+}
+
+function reverseActiveAutoCuts() {
+	if (!(humpIsActive() && humpState && humpState.paused && humpCanControl(humpState)))
+		return;
+	const cuts = getActiveCutsForEdit();
+	if (cuts.length <= 1)
+		return;
+	const reorderAll = humpState.canReorderAll === true;
+	let reordered;
+	if (reorderAll) {
+		reordered = cuts.slice().reverse();
+	} else {
+		if (cuts.length <= 2)
+			return;
+		reordered = [cuts[0], ...cuts.slice(1).reverse()];
+	}
+	renumberActiveAutoCuts(reordered);
+	humpState.cuts = reordered;
+	renderHumpPanel();
+	sendActiveHumpPlan();
+}
+
+function splitCutRowsIntoGroups(rows) {
+	const groups = [];
+	for (const row of rows) {
+		const last = groups.length > 0 ? groups[groups.length - 1] : null;
+		if (last !== null && last.track === row.track)
+			last.rows.push(row);
+		else
+			groups.push({ track: row.track, rows: [row] });
+	}
+	return groups;
+}
+
+function ensureHumpCutSplitModal() {
+	let modal = document.getElementById('humpCutSplitModal');
+	if (modal !== null)
+		return modal;
+
+	modal = document.createElement('div');
+	modal.id = 'humpCutSplitModal';
+	modal.className = 'humpSplitModal';
+	modal.style.display = 'none';
+	modal.innerHTML = `
+		<div class="humpSplitDialog">
+			<div class="humpSplitHeader">
+				<span id="humpSplitTitle"></span>
+				<button id="humpSplitClose" type="button" class="humpSplitClose">×</button>
+			</div>
+			<div class="humpSplitTableWrap">
+				<table id="humpSplitTable">
+					<thead><tr><th id="humpSplitColCut"></th><th id="humpSplitColCar"></th><th id="humpSplitColTrack"></th></tr></thead>
+					<tbody id="humpSplitBody"></tbody>
+				</table>
+			</div>
+			<div class="humpSplitFooter">
+				<button id="humpSplitCancel" type="button" class="humpSplitButton"></button>
+				<button id="humpSplitSave" type="button" class="humpSplitButton humpSplitSave"></button>
+			</div>
+		</div>`;
+	modal.addEventListener('click', event => {
+		if (event.target === modal)
+			closeHumpCutSplitModal();
+	});
+	document.body.appendChild(modal);
+	modal.querySelector('#humpSplitClose').addEventListener('click', closeHumpCutSplitModal);
+	modal.querySelector('#humpSplitCancel').addEventListener('click', closeHumpCutSplitModal);
+	modal.querySelector('#humpSplitSave').addEventListener('click', saveHumpCutSplit);
+	return modal;
+}
+
+function closeHumpCutSplitModal() {
+	const modal = document.getElementById('humpCutSplitModal');
+	if (modal !== null)
+		modal.style.display = 'none';
+	humpCutSplitState = null;
+}
+
+function openHumpCutSplit(cutId) {
+	if (!cutId)
+		return;
+
+	const active = humpIsActive();
+	let state = null;
+	if (active) {
+		if (!(humpIsPaused(humpState) && humpCanControl(humpState)))
+			return;
+		const planCut = humpActiveCuts().find(cut => cut.id === cutId);
+		if (!planCut)
+			return;
+		const guids = Array.isArray(planCut.guids) ? planCut.guids.slice() : [];
+		if (guids.length === 0)
+			return;
+		state = {
+			active: true,
+			cutId,
+			cutNumber: Number(planCut.number) || 1,
+			destinations: humpActiveDestinations().slice(),
+			rows: guids.map(guid => ({ guid, track: planCut.track || '', car: null })),
+		};
+	} else {
+		const cut = humpAutoCuts.find(item => item.id === cutId);
+		if (!cut)
+			return;
+		const cars = Array.isArray(cut.cars) ? cut.cars : [];
+		if (cars.length === 0)
+			return;
+		state = {
+			active: false,
+			cutId,
+			cutNumber: Number(cut.number) || 1,
+			destinations: humpPlan.destinations.slice(),
+			rows: cars.map(car => ({
+				guid: car && car.guid ? car.guid : '',
+				track: cut.track || '',
+				car,
+			})),
+		};
+	}
+
+	humpCutSplitState = state;
+	const modal = ensureHumpCutSplitModal();
+	modal.style.display = 'flex';
+	modal.querySelector('#humpSplitColCut').textContent = TXT('№ отцепа', 'Cut #');
+	modal.querySelector('#humpSplitColCar').textContent = TXT('Вагон', 'Car');
+	modal.querySelector('#humpSplitColTrack').textContent = TXT('Путь', 'Track');
+	modal.querySelector('#humpSplitTitle').textContent = TXT(`Отцеп №${state.cutNumber}: вагоны`, `Cut #${state.cutNumber}: cars`);
+	modal.querySelector('#humpSplitCancel').textContent = TXT('Отмена', 'Cancel');
+	modal.querySelector('#humpSplitSave').textContent = TXT('Сохранить', 'Save');
+	renderHumpCutSplitRows();
+}
+
+function renderHumpCutSplitRows() {
+	const body = document.getElementById('humpSplitBody');
+	const state = humpCutSplitState;
+	if (body === null || !state)
+		return;
+
+	body.innerHTML = '';
+	let groupIndex = -1;
+	let lastTrack = null;
+	state.rows.forEach((row, index) => {
+		if (index === 0 || row.track !== lastTrack)
+			groupIndex++;
+		lastTrack = row.track;
+		const cutNumber = state.cutNumber + groupIndex;
+
+		const tr = document.createElement('tr');
+		const cutCell = document.createElement('td');
+		cutCell.textContent = cutNumber;
+		const carCell = document.createElement('td');
+		carCell.textContent = '1';
+		const trackCell = document.createElement('td');
+
+		const select = document.createElement('select');
+		const emptyOption = document.createElement('option');
+		emptyOption.value = '';
+		emptyOption.textContent = '—';
+		select.appendChild(emptyOption);
+		for (const trackId of state.destinations) {
+			const option = document.createElement('option');
+			option.value = trackId;
+			option.textContent = trackDisplayName(trackId);
+			select.appendChild(option);
+		}
+		select.value = state.destinations.includes(row.track) ? row.track : '';
+		select.addEventListener('change', () => {
+			const newTrack = select.value;
+			for (let j = index; j < state.rows.length; j++)
+				state.rows[j].track = newTrack;
+			renderHumpCutSplitRows();
+		});
+		trackCell.appendChild(select);
+
+		tr.append(cutCell, carCell, trackCell);
+		body.appendChild(tr);
+	});
+}
+
+function saveHumpCutSplit() {
+	const state = humpCutSplitState;
+	if (!state)
+		return;
+	const groups = splitCutRowsIntoGroups(state.rows);
+
+	if (state.active) {
+		if (!(humpIsActive() && humpState && humpState.paused && humpCanControl(humpState))) {
+			closeHumpCutSplitModal();
+			return;
+		}
+		const cuts = getActiveCutsForEdit();
+		const index = cuts.findIndex(cut => cut.id === state.cutId);
+		if (index < 0) {
+			closeHumpCutSplitModal();
+			refreshHumpState();
+			return;
+		}
+		const original = cuts[index];
+		const replacement = groups.map((group, groupIndex) => {
+			const guids = group.rows.map(row => row.guid);
+			if (groupIndex === 0) {
+				return {
+					...original,
+					track: group.track,
+					guids,
+					cars: guids.length,
+				};
+			}
+			return {
+				id: uuidv4(),
+				number: (Number(original.number) || 1) + groupIndex,
+				track: group.track,
+				cars: guids.length,
+				length: 0,
+				guids,
+				conditionalCars: null,
+				destination: original.destination || '',
+			};
+		});
+		const newCuts = [...cuts.slice(0, index), ...replacement, ...cuts.slice(index + 1)];
+		renumberActiveAutoCuts(newCuts);
+		humpState.cuts = newCuts;
+		closeHumpCutSplitModal();
+		renderHumpPanel();
+		sendActiveHumpPlan();
+		return;
+	}
+
+	const index = humpAutoCuts.findIndex(cut => cut.id === state.cutId);
+	if (index < 0) {
+		closeHumpCutSplitModal();
+		return;
+	}
+	const original = humpAutoCuts[index];
+	const replacement = groups.map((group, groupIndex) => {
+		const cars = group.rows.map(row => row.car);
+		if (groupIndex === 0) {
+			return {
+				...original,
+				track: group.track,
+				cars,
+			};
+		}
+		return {
+			id: uuidv4(),
+			number: 0,
+			destination: original.destination,
+			cars,
+			track: group.track,
+			mark: original.mark || '',
+		};
+	});
+	humpAutoCuts = [
+		...humpAutoCuts.slice(0, index),
+		...replacement,
+		...humpAutoCuts.slice(index + 1),
+	];
+	renumberHumpAutoCuts();
+	closeHumpCutSplitModal();
+	renderHumpPanel();
+}
+
 function renderHumpAutoTable() {
 	const body = document.getElementById('humpAutoTableBody');
 	if (body === null)
 		return;
 
 	const active = humpIsActive();
+	const paused = humpIsPaused(humpState);
+	const canControl = humpCanControl(humpState);
 	const finished = !active && humpState && humpState.finished;
 	const currentCutId = active && humpState ? humpState.currentCutId : null;
 	const table = document.getElementById('humpAutoTable');
+	const activeCuts = active ? humpActiveCuts() : [];
+	const activeById = new Map(activeCuts.map(cut => [cut.id, cut]));
 
 	// While the hump is running every client renders the same list from the
 	// server-side run log: planned cut size while waiting/rolling, actual size
@@ -3158,17 +4044,24 @@ function renderHumpAutoTable() {
 	// while preparing the next one) the locally scanned cuts are used.
 	let cuts = null;
 	if (active && humpState && Array.isArray(humpState.log) && humpState.log.length > 0) {
-		cuts = humpState.log.map(entry => ({
-			id: entry.id,
-			number: entry.number,
-			carsCount: entry.cars,
-			conditionalCars: entry.conditionalCars,
-			track: entry.track,
-			destination: entry.destination || '',
-		}));
+		cuts = humpState.log.map(entry => {
+			const planCut = activeById.get(entry.id) || null;
+			return {
+				id: entry.id,
+				number: entry.number,
+				carsCount: entry.cars,
+				conditionalCars: entry.conditionalCars,
+				track: planCut ? planCut.track : entry.track,
+				destination: entry.destination || '',
+				planCut: planCut,
+			};
+		});
 	}
 	if (cuts === null)
-		cuts = humpAutoCuts;
+		cuts = humpAutoCuts.map(cut => ({
+			...cut,
+			carsCount: Array.isArray(cut.cars) ? cut.cars.length : cut.carsCount,
+		}));
 
 	body.innerHTML = '';
 	if (cuts.length === 0) {
@@ -3183,7 +4076,7 @@ function renderHumpAutoTable() {
 			table.style.display = '';
 		const row = document.createElement('tr');
 		const cell = document.createElement('td');
-		cell.colSpan = 4;
+		cell.colSpan = 5;
 		cell.className = 'humpAutoEmpty';
 		cell.textContent = TXT('Нажмите «Выбрать поезд» и кликните по вагону состава', 'Press "Select train" and click a car of the train');
 		row.appendChild(cell);
@@ -3199,33 +4092,77 @@ function renderHumpAutoTable() {
 		if (active && cut.id === currentCutId)
 			row.className = 'humpCutCurrent';
 
+		const planCut = cut.planCut || null;
+		const guids = planCut && Array.isArray(planCut.guids) ? planCut.guids : (Array.isArray(cut.cars) ? cut.cars : []);
+		const physicalCars = active
+			? (planCut ? (guids.length > 0 ? guids.length : (Number(planCut.cars) || 0)) : Number(cut.carsCount) || 0)
+			: guids.length;
+		const displayTrack = active ? (planCut ? (planCut.track || '') : (cut.track || '')) : (cut.track || '');
+		const displayCars = active ? (planCut ? (Number(planCut.cars) || physicalCars) : cut.carsCount) : cut.carsCount;
+
 		const numberCell = document.createElement('td');
 		numberCell.textContent = cut.number;
 
 		const trackCell = document.createElement('td');
-		trackCell.textContent = cut.track ? trackDisplayName(cut.track) : '—';
-		trackCell.title = cut.track || '';
-		if (!cut.track)
+		trackCell.textContent = displayTrack ? trackDisplayName(displayTrack) : '—';
+		trackCell.title = displayTrack;
+		if (!displayTrack)
 			trackCell.className = 'humpAutoMissing';
 
 		const countCell = document.createElement('td');
 		const conditionalCars = cut.conditionalCars;
 		countCell.textContent = (conditionalCars !== null && conditionalCars !== undefined && conditionalCars !== '')
-			? TXT(`${cut.carsCount} (${conditionalCars} усл.)`, `${cut.carsCount} (${conditionalCars} cond.)`)
-			: cut.carsCount;
+			? TXT(`${displayCars} (${conditionalCars} усл.)`, `${displayCars} (${conditionalCars} cond.)`)
+			: displayCars;
 
 		const destinationCell = document.createElement('td');
 		destinationCell.textContent = cut.destination || '—';
 		if (!active && cut.destination && !humpAutoMarks()[cut.destination])
 			destinationCell.className = 'humpAutoMissing';
 
-		row.append(numberCell, trackCell, countCell, destinationCell);
-		const canSelect = active && cut.id !== currentCutId
-			&& humpActiveCuts().some(item => item.id === cut.id);
+		const actionCell = document.createElement('td');
+		actionCell.className = 'humpAutoActionCol';
+		const splitAllowed = !active || (planCut !== null && paused && canControl);
+		const split = document.createElement('button');
+		split.type = 'button';
+		split.className = 'humpAutoSplitButton';
+		split.textContent = '✂';
+		split.title = splitAllowed
+			? TXT('Разделить отцеп по вагонам', 'Split cut by cars')
+			: TXT('Разделение отцепов доступно на паузе роспуска', 'Splitting cuts is available while the hump is paused');
+		split.disabled = !splitAllowed;
+		split.addEventListener('click', () => openHumpCutSplit(cut.id));
+		actionCell.appendChild(split);
+
+		const canDelete = !active
+			? true
+			: (planCut !== null && paused && canControl && planCut.id !== currentCutId);
+		if (canDelete) {
+			const remove = document.createElement('button');
+			remove.type = 'button';
+			remove.className = 'humpCutRemove';
+			remove.textContent = '×';
+			remove.title = TXT('Удалить отцеп', 'Delete cut');
+			remove.addEventListener('click', () => {
+				if (active)
+					deleteActiveAutoCut(cut.id);
+				else
+					deleteHumpAutoCut(cut.id);
+			});
+			actionCell.appendChild(remove);
+		}
+
+		row.append(numberCell, trackCell, countCell, destinationCell, actionCell);
+		const canSelect = active && cut.id !== currentCutId && canControl && planCut !== null;
 		if (canSelect) {
 			row.classList.add('humpCutSelectable');
 			row.title = TXT('Сделать текущим', 'Make current');
-			row.addEventListener('click', () => selectHumpCut(cut.id, false));
+			row.addEventListener('click', event => {
+				const tag = event.target && event.target.tagName;
+				if (tag === 'BUTTON' || tag === 'SELECT' || tag === 'OPTION' || tag === 'INPUT')
+					return;
+				selectHumpCut(cut.id, false);
+			});
 		}
 		body.appendChild(row);
 	}
@@ -3244,7 +4181,6 @@ function refreshHumpAutoCuts() {
 		}
 	}
 
-	humpAutoAllCuts = cuts;
 	const ordered = humpAutoReversed ? [...cuts].reverse() : cuts;
 	humpAutoCuts = ordered.map((cut, index) => {
 		const length = cut.cars.reduce((sum, car) => sum + (Number(car.length) || 0), 0);
@@ -3259,6 +4195,7 @@ function refreshHumpAutoCuts() {
 			track: humpStationPaths[cut.destination] || '',
 		};
 	});
+	renumberHumpAutoCuts();
 }
 
 function setHumpMode(mode) {
@@ -3386,10 +4323,15 @@ async function selectHumpTrain(carId) {
 }
 
 function reverseHumpAutoCuts() {
-	if (humpAutoAllCuts.length === 0)
+	if (humpIsActive()) {
+		reverseActiveAutoCuts();
+		return;
+	}
+	if (humpAutoCuts.length === 0)
 		return;
 	humpAutoReversed = !humpAutoReversed;
-	refreshHumpAutoCuts();
+	humpAutoCuts = humpAutoCuts.slice().reverse();
+	renumberHumpAutoCuts();
 	renderHumpPanel();
 }
 
@@ -3440,6 +4382,10 @@ if (humpAddHeadButton !== null)
 const humpRunButton = document.getElementById('humpRunButton');
 if (humpRunButton !== null)
 	humpRunButton.addEventListener('click', toggleHumpRun);
+
+const humpPauseButton = document.getElementById('humpPauseButton');
+if (humpPauseButton !== null)
+	humpPauseButton.addEventListener('click', () => toggleHumpPause(false));
 
 const humpModeRouteButton = document.getElementById('humpModeRouteButton');
 if (humpModeRouteButton !== null)
@@ -3498,6 +4444,10 @@ const humpExtraRunButton = document.getElementById('humpExtraRunButton');
 if (humpExtraRunButton !== null)
 	humpExtraRunButton.addEventListener('click', toggleHumpExtraRun);
 
+const humpExtraPauseButton = document.getElementById('humpExtraPauseButton');
+if (humpExtraPauseButton !== null)
+	humpExtraPauseButton.addEventListener('click', () => toggleHumpPause(true));
+
 setTimeout(() => {
 	loadHumpSettings();
 	loadHumpAutoSettings();
@@ -3531,6 +4481,7 @@ let routeStartTrackId = null;
 let routeStartHighlight = null;
 let routeHighlight = [];
 let routeHighlightTimeout;
+let routeFlashSeenId = null;
 let routeShiftMode = false;
 let routeShiftKeyDown = false;
 let handbrakeMode = false;
@@ -4501,14 +5452,34 @@ function toggleCarHandbrake(carId) {
 		});
 }
 
-function clearRouteHighlights() {
+function clearRouteFlash() {
 	clearTimeout(routeHighlightTimeout);
+	routeHighlightTimeout = null;
+	routeHighlight.forEach(layer => map.removeLayer(layer));
+	routeHighlight = [];
+}
+
+function clearRouteHighlights() {
+	clearRouteFlash();
 	if (routeStartHighlight !== null) {
 		map.removeLayer(routeStartHighlight);
 		routeStartHighlight = null;
 	}
-	routeHighlight.forEach(layer => map.removeLayer(layer));
-	routeHighlight = [];
+}
+
+function applyRouteFlash(event) {
+	if (!event || typeof event !== 'object' || !Array.isArray(event.path))
+		return;
+	const id = event.id !== undefined && event.id !== null ? String(event.id) : null;
+	if (id !== null && id === routeFlashSeenId)
+		return;
+	routeFlashSeenId = id;
+	clearRouteFlash();
+	routeHighlight = event.path
+		.map(trackId => highlightTrack(trackId, '#3ddc97', 4))
+		.filter(layer => layer !== null);
+	const duration = Number(event.remainingMs ?? event.durationMs ?? 3000);
+	routeHighlightTimeout = setTimeout(clearRouteFlash, Number.isFinite(duration) ? Math.max(0, duration) : 3000);
 }
 
 function clearRouteSelection() {
@@ -4605,12 +5576,19 @@ async function setRoute(fromTrackId, toTrackId) {
 			return;
 		}
 
-		routeHighlight = route.path
-			.map(trackId => highlightTrack(trackId, '#3ddc97', 4))
-			.filter(layer => layer !== null);
-		// The green route highlight is informative only - hide it after a moment.
-		routeHighlightTimeout = setTimeout(clearRouteHighlights, 3000);
-		route.junctions.forEach(({ id, branch }) => updateJunctionOverlay(id, branch));
+		if (route.flash)
+			applyRouteFlash(route.flash);
+		else
+			applyRouteFlash({ id: `local-${Date.now()}`, path: route.path, durationMs: 3000 });
+		route.junctions.forEach(({ id, branch }) => {
+			const current = junctionsById.get(id);
+			updateJunctionOverlay(
+				id,
+				branch,
+				current ? current.occupied : false,
+				current ? current.occupiedBy : '',
+				current ? current.reserved : reservedJunctionKeys.has(id));
+		});
 
 		const changed = route.junctions.filter(junction => junction.changed).length;
 		showRouteBanner(
@@ -5978,6 +6956,9 @@ function updateOnce() {
 					case 'humpExtra':
 						applyHumpExtraState(data);
 						break;
+					case 'routeFlash':
+						applyRouteFlash(data);
+						break;
 					default:
 						const segments = tag.split('-');
 						switch (segments[0]) {
@@ -6003,6 +6984,12 @@ function updateLoop() {
 			setTimeout(updateLoop, timeToNextUpdate);
 		});
 }
+
+// Lightweight presence heartbeat: lets the host detect a closed/offline
+// dispatcher even while a long-poll request is still pending server-side.
+setInterval(() => {
+	fetch(new URL('/ping', location), { cache: 'no-store' }).catch(() => {});
+}, 5000);
 
 /////////////////////
 // signal visibility
