@@ -26,6 +26,10 @@ const map = L.map('map', {
 	wheelPxPerZoomLevel: 180, // slower, smoother wheel zoom than the default 60
 })
 	.fitBounds(mapBounds);
+map.createPane('gorkaDrawingsPane');
+map.getPane('gorkaDrawingsPane').style.zIndex = '420';
+map.createPane('gorkaObjectsPane');
+map.getPane('gorkaObjectsPane').style.zIndex = '450';
 L.control.scale().addTo(map);
 new L.Control.ZoomHome({
 	position: 'topleft',
@@ -72,13 +76,38 @@ map.addEventListener('zoomhome', () => {
 /////////////////////
 // settings
 
-document.getElementById('themeDropdown')
-	.addEventListener('input', e => {
-		if (e.target.value === 'dark') {
-			document.getElementById('map').classList.add('dark');
-		} else {
-			document.getElementById('map').classList.remove('dark');
+const THEME_STORAGE_KEY = 'gorka.theme';
+
+function applyTheme(theme, persist) {
+	const dark = theme !== 'light';
+	const themeName = dark ? 'dark' : 'light';
+	document.body.classList.toggle('theme-dark', dark);
+	document.body.classList.toggle('theme-light', !dark);
+	const mapElement = document.getElementById('map');
+	if (mapElement !== null)
+		mapElement.classList.toggle('dark', dark);
+	const dropdown = document.getElementById('themeDropdown');
+	if (dropdown !== null && dropdown.value !== themeName)
+		dropdown.value = themeName;
+	if (persist) {
+		try {
+			localStorage.setItem(THEME_STORAGE_KEY, themeName);
+		} catch (error) {
+			console.warn('Failed to save theme', error);
 		}
+	}
+}
+
+let initialTheme = 'dark';
+try {
+	initialTheme = localStorage.getItem(THEME_STORAGE_KEY) === 'light' ? 'light' : 'dark';
+} catch (error) {
+	console.warn('Failed to load theme', error);
+}
+applyTheme(initialTheme, false);
+document.getElementById('themeDropdown')
+	.addEventListener('change', e => {
+		applyTheme(e.target.value, true);
 	});
 
 function getCarColorMode() {
@@ -338,6 +367,8 @@ function translateJobError(message) {
 		case 'job was not accepted by the validator': return TXT('валидатор не принял заказ', 'job was not accepted by the validator');
 		case 'internal error': return TXT('внутренняя ошибка', 'internal error');
 	}
+	if (message.startsWith('job is not finished: '))
+		return TXT('заказ ещё не выполнен: ', 'job is not finished: ') + message.slice('job is not finished: '.length);
 	if (message.startsWith('job is not in progress'))
 		return TXT('заказ не в работе', 'job is not in progress');
 	if (message.startsWith('job is already '))
@@ -826,7 +857,7 @@ function createJunctionMarker(p, jid, displayName) {
 	return L.svgOverlay(
 		createJunctionOverlay(jid),
 		getJunctionOverlayBounds(p),
-		{ interactive: true, renderer: canvasRenderer })
+		{ interactive: true, renderer: canvasRenderer, pane: 'gorkaObjectsPane' })
 		.addEventListener('click', () => toggleJunction(jid))
 		.addTo(map)
 		.setZIndex(Math.floor(p[0] * 100000 + p[1] * 100000));
@@ -3303,6 +3334,10 @@ kzpOverlay.innerHTML = TXT(`<div class="kzpOverlayHeader">
 <div id="kzpFooter" class="kzpFooter"></div>`);
 kzpOverlay.style.display = 'none';
 document.body.appendChild(kzpOverlay);
+makeFloatingWindowDraggable(
+	kzpOverlay,
+	kzpOverlay.querySelector('.kzpOverlayHeader'),
+	'gorka.window.kzp.v1');
 
 function toggleKzpPanel() {
 	kzpActive = !kzpActive;
@@ -5650,6 +5685,10 @@ map.on('click', e => {
 document.addEventListener('keydown', e => {
 	if (e.key !== 'Escape')
 		return;
+	if (drawingTool !== null) {
+		setDrawingTool(null);
+		return;
+	}
 	if (humpPrepareMode)
 		setHumpPrepareMode(false);
 	if (humpTrainPickMode)
@@ -5671,7 +5710,108 @@ document.addEventListener('keydown', e => {
 // signals
 
 const signalMarkers = new Map();
-const signalIconAnchor = [12, 12];
+
+function signalAspectLabel(aspectId) {
+	const key = (aspectId || '').toUpperCase();
+	const labels = {
+		STOP: TXT('Стой', 'Stop'),
+		CAUTION: TXT('Осторожно', 'Caution'),
+		CAUTION_FLASHING: TXT('Осторожно (мигает)', 'Caution (flashing)'),
+		DIVERGING_CAUTION: TXT('Отклонение: осторожно', 'Diverging caution'),
+		DIVERGING_OPEN: TXT('Отклонение: открыт', 'Diverging clear'),
+		OPEN: TXT('Открыт', 'Clear'),
+		SHUNTING_OPEN: TXT('Маневровый открыт', 'Shunting open'),
+		INVITATION: TXT('Пригласительный', 'Invitation'),
+		DARK: TXT('Тёмный', 'Dark'),
+		S1: TXT('Стой', 'Stop'),
+		S1c: TXT('Стой (переезд)', 'Stop, crossing'),
+		S2: TXT('Открыт', 'Clear'),
+		S4: TXT('Ожидание осторожности', 'Expect caution'),
+		S6: TXT('Осторожно', 'Caution'),
+		DS1: TXT('Зелёный', 'Distant clear'),
+		DS2: TXT('Зелёный мигающий', 'Distant clear flashing'),
+		DS3: TXT('Жёлтый мигающий', 'Distant caution'),
+		DS4: TXT('Жёлтый', 'Distant stop')
+	};
+	return labels[key] || aspectId;
+}
+
+function escapeSignalHtml(value) {
+	return String(value ?? '').replace(/[&<>"']/g, ch => ({
+		'&': '&amp;',
+		'<': '&lt;',
+		'>': '&gt;',
+		'"': '&quot;',
+		"'": '&#39;'
+	})[ch]);
+}
+
+function getRuSignalSvg(aspect, mode, type) {
+	const key = (aspect || '').toUpperCase();
+	const tokenMap = {
+		STOP: ['red'],
+		CAUTION: ['yellow'],
+		CAUTION_FLASHING: ['yellowBlink'],
+		DIVERGING_CAUTION: ['yellow', 'lowerYellow'],
+		DIVERGING_OPEN: ['green', 'lowerYellow'],
+		OPEN: ['green'],
+		SHUNTING_OPEN: ['white'],
+		INVITATION: ['white', 'yellow']
+	};
+	const tokens = tokenMap[key];
+	if (!tokens)
+		return null;
+
+	const isDistant = type === 'Distant';
+	const manual = (mode || '').toLowerCase() === 'manual';
+	const tokensSet = new Set(tokens);
+	const height = isDistant ? 32 : 80;
+	const slots = isDistant
+		? [
+			{ token: 'yellow', cy: 9, color: '#facc15' },
+			{ token: 'green', cy: 23, color: '#22c55e' }
+		]
+		: [
+			{ token: 'red', cy: 9, color: '#ef4444' },
+			{ token: 'yellow', cy: 24, color: '#facc15' },
+			{ token: 'green', cy: 40, color: '#22c55e' },
+			{ token: 'lowerYellow', cy: 56, color: '#facc15' },
+			{ token: 'white', cy: 70, color: '#f8fafc' }
+		];
+
+	let distantTone = null;
+	if (isDistant) {
+		if (tokensSet.has('green'))
+			distantTone = 'green';
+		else if (tokensSet.has('red'))
+			distantTone = 'yellow';
+		else if (tokensSet.has('white'))
+			distantTone = 'yellow';
+		else
+			distantTone = 'yellow';
+	}
+
+	let circles = '';
+	for (const slot of slots) {
+		const blink = !isDistant && slot.token === 'yellow' && tokensSet.has('yellowBlink');
+		const lit = isDistant
+			? slot.token === distantTone
+			: tokensSet.has(slot.token) || blink;
+		const fill = lit ? slot.color : '#2b313b';
+		const animation = blink && lit
+			? '<animate attributeName="opacity" values="1;0.15;1" dur="1s" repeatCount="indefinite"/>'
+			: '';
+		const radius = isDistant ? 4 : 5;
+		circles += `<circle cx="8" cy="${slot.cy}" r="${radius}" fill="${fill}" stroke="#111827" stroke-width="1">${animation}</circle>`;
+	}
+
+	const border = manual ? '#f8fafc' : '#64748b';
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="${height}" viewBox="0 0 16 ${height}">`
+		+ `<rect x="0.5" y="0.5" width="15" height="${height - 1}" rx="3" fill="#111827" stroke="${border}" stroke-width="1"/>`
+		+ circles
+		+ '</svg>';
+	return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
+}
 
 
 function makeSafeSignalId(id) {
@@ -5686,7 +5826,7 @@ function makeSafeSignalId(id) {
 function getSignalIconUrl(aspect, mode, type) {
 	if (loggingEnabled)
 		console.log(`Getting signal icon for aspect ${aspect} and mode ${mode}, of type ${type}`);
-	if (!aspect || aspect === 'OFF') {
+	if (!aspect || aspect === 'OFF' || aspect.toUpperCase() === 'DARK') {
 		if (type == "Distant") return 'res/signals.distant_off.webp';
 		return 'res/signals.off.webp';
 	}
@@ -5694,9 +5834,12 @@ function getSignalIconUrl(aspect, mode, type) {
 	if (type === "Distant") {
 		// Distant signals do not have a manual image
 		if (loggingEnabled)
-			console.log("Signal is of type 'distant'")
+			console.log("Signal is of type 'distant'");
 		mode = "automatic";
 	}
+	const ruIcon = getRuSignalSvg(aspect, mode, type);
+	if (ruIcon)
+		return ruIcon;
 	const imageName = `${aspect.toLowerCase()}_${mode.toLowerCase()}`;
 
 	// Match all known aspects by lowercasing the input
@@ -5714,7 +5857,7 @@ function getSignalIconUrl(aspect, mode, type) {
 	return `res/signals.${imageName}.webp`;
 }
 
-const signalIconBaseSize = { normal: [16, 80], distant: [16, 32] };
+const signalIconBaseSize = { normal: [10, 46], distant: [9, 20] };
 const signalIconMaxScale = 3; // cap: icons won't grow beyond 3× their base size
 
 function getSignalIconSize(type) {
@@ -5726,32 +5869,95 @@ function getSignalIconSize(type) {
 	return [Math.round(base[0] * s), Math.round(base[1] * s)];
 }
 
-function getSignalIcon(aspect, mode, type) {
+function getSignalIcon(aspect, mode, type, rotation = 0) {
 	const url = getSignalIconUrl(aspect, mode, type);
 	const iconSize = getSignalIconSize(type);
-	return L.icon({
-		iconUrl: url,
+	const [width, height] = iconSize;
+	const angle = Number.isFinite(rotation) ? rotation : 0;
+	const html = `<img src="${url}" alt="" draggable="false" style="width:${width}px;height:${height}px;display:block;transform:rotate(${angle}deg);transform-origin:50% 50%;pointer-events:none;">`;
+	return L.divIcon({
+		className: 'gorkaSignalIcon',
+		html: html,
 		iconSize: iconSize,
-		iconAnchor: signalIconAnchor,
+		iconAnchor: [width / 2, height / 2],
 	});
 }
 
-function createSignalMarker(signalId, signalData) {
+function createSignalEntry(signalId, signalData) {
 	const aspect = signalData.CurrentAspectId || 'OFF';
 	const mode = signalData.Mode || 'Automatic';
-	const signalType = signalData.Type
-	const position = signalData.Position;
+	const signalType = signalData.Type;
+	const position = Array.isArray(signalData.Position)
+		? L.latLng(signalData.Position[0], signalData.Position[1])
+		: L.latLng(0, 0);
+	const name = signalData.Name || signalId;
+	const yard = signalData.Yard || null;
+	const aspects = Array.isArray(signalData.Aspects) ? signalData.Aspects.slice() : [];
+	const rotation = Number.isFinite(signalData.Rotation) ? signalData.Rotation : 0;
 
-	const marker = L.marker(position, {
-		icon: getSignalIcon(aspect, mode, signalType),
+	const entry = {
+		marker: null,
+		inMap: false,
+		position,
+		aspect,
+		mode,
+		type: signalType,
+		name,
+		yard,
+		aspects,
+		rotation
+	};
+	signalMarkers.set(signalId, entry);
+	return entry;
+}
+
+function ensureSignalMarker(signalId, entry) {
+	if (entry.marker)
+		return entry.marker;
+	const marker = L.marker(entry.position, {
+		icon: getSignalIcon(entry.aspect, entry.mode, entry.type, entry.rotation),
 		interactive: true,
-		title: signalId,
-		zIndexOffset: Math.floor(position[0] * 100000 + position[1] * 100000),
+		title: entry.name || signalId,
+		zIndexOffset: Math.floor(entry.position.lat * 100000 + entry.position.lng * 100000),
 	})
-		.bindPopup(() => buildSignalPopup(signalId, signalType), { maxWidth: 260 })
-		.addTo(map);
+		.bindPopup(() => buildSignalPopup(signalId, entry.type), { maxWidth: 280 });
+	entry.marker = marker;
+	return marker;
+}
 
-	signalMarkers.set(signalId, { marker, aspect, mode, type: signalType });
+function isSignalFilterVisible(signalId, entry) {
+	const resolvedYard = entry.yard || yardFromSignalId(signalId);
+	const yardVisible = resolvedYard ? (signalVisibility.yards[resolvedYard] ?? true) : true;
+	const distantVisible = entry.type === 'Distant' ? signalVisibility.distant : true;
+	return signalVisibility.show
+		&& signalVisibility.all
+		&& yardVisible
+		&& distantVisible;
+}
+
+// Only signals inside the current viewport are added as DOM markers. With
+// ~1900 signals, rendering all markers at once made map zooming freeze for
+// hundreds of milliseconds; off-screen markers are created lazily on pan/zoom.
+function syncSignalMarkers() {
+	if (typeof map === 'undefined' || !map)
+		return;
+	const bounds = map.getBounds().pad(0.08);
+	signalMarkers.forEach((entry, signalId) => {
+		const shouldShow = isSignalFilterVisible(signalId, entry)
+			&& bounds.contains(entry.position);
+		if (shouldShow) {
+			const marker = ensureSignalMarker(signalId, entry);
+			if (!entry.inMap) {
+				marker.addTo(map);
+				entry.inMap = true;
+			}
+		} else if (entry.inMap && entry.marker) {
+			if (entry.marker.isPopupOpen())
+				entry.marker.closePopup();
+			entry.marker.remove();
+			entry.inMap = false;
+		}
+	});
 }
 
 function buildSignalPopup(signalId, signalType) {
@@ -5765,30 +5971,40 @@ function buildSignalPopup(signalId, signalType) {
 	if (!state)
 		return '';
 
+	const displayName = state.name || signalId;
 	if (signalType == "Distant") {
 		const el = document.createElement('strong');
 		el.style.fontSize = '1.1em';
-		el.textContent = signalId;
+		el.textContent = displayName;
 		return el;
 	}
 
 	// If mode is not known, assume manual
 	const isManual = state.mode === 'Manual';
-	// Get valid aspects
-	var validTypeAspects = [
-		{ "aspect": "S2", "name": "Clear" },
-		{ "aspect": "S4", "name": "Expect Caution" },
-		{ "aspect": "S6", "name": "Caution" },
-		{ "aspect": "S1", "name": "Stop" },
-		{ "aspect": "S1c", "name": "Stop, train crossing" }
-	]
+	// Get valid aspects from the signal itself (DVSignals/RuSignals pack aware).
+	const validAspects = (state.aspects && state.aspects.length)
+		? state.aspects
+		: ['S2', 'S4', 'S6', 'S1', 'S1c'];
+	const aspectOptions = validAspects.map(aspect => {
+		const safeAspect = escapeSignalHtml(aspect);
+		return `<option value="${safeAspect}" ${aspect === state.aspect ? 'selected' : ''}>${escapeSignalHtml(signalAspectLabel(aspect))}</option>`;
+	}).join('');
+	const metaParts = [];
+	if (state.yard)
+		metaParts.push(state.yard);
+	if (displayName !== signalId)
+		metaParts.push(signalId);
+	const idLine = metaParts.length
+		? `<div style="font-size:0.8em;color:#888">${escapeSignalHtml(metaParts.join(' · '))}</div>`
+		: '';
 
 	const container = document.createElement('div');
 	container.style.cssText = 'min-width:200px;font-family:sans-serif';
 	container.innerHTML = `
-		<strong style="font-size:1.1em">${signalId}</strong>
+		<strong style="font-size:1.1em">${escapeSignalHtml(displayName)}</strong>
+			${idLine}
 			<div style="margin:6px 0">
-				Mode: <strong id="sig-mode-label-${makeSafeSignalId(signalId)}">${state.mode}</strong>
+				Mode: <strong id="sig-mode-label-${makeSafeSignalId(signalId)}">${escapeSignalHtml(state.mode)}</strong>
 			</div>
 			<label style="display:flex;align-items:center;gap:6px;margin-bottom:10px;cursor:pointer">
 				<input type="checkbox" id="sig-manual-${makeSafeSignalId(signalId)}" ${isManual ? 'checked' : ''}>
@@ -5797,9 +6013,7 @@ function buildSignalPopup(signalId, signalType) {
 			<div id="sig-aspect-row-${makeSafeSignalId(signalId)}" style="display:${isManual ? 'block' : 'none'}">
 				<div style="margin-bottom:4px">Set aspect:</div>
 				<select id="sig-aspect-select-${makeSafeSignalId(signalId)}" style="width:100%;margin-bottom:8px;max-height:120px;overflow-y:auto">
-					${validTypeAspects.map(a =>
-		`<option value="${a.aspect}" ${a.aspect === state.aspect ? 'selected' : ''}>${a.name}</option>`
-	).join('')}
+					${aspectOptions}
 				</select>
 				<button id="sig-apply-${makeSafeSignalId(signalId)}"
 					style="width:100%;padding:4px;background:#2a6;color:#fff;border:none;border-radius:3px;cursor:pointer">
@@ -5815,12 +6029,13 @@ function buildSignalPopup(signalId, signalType) {
 			const newMode = e.target.checked ? 'Manual' : 'Automatic';
 			if (newMode === state.mode) return; // already in this mode, skip
 			postSignalControl(signalId, { mode: newMode })
-				.then(ok => {
-					if (ok) {
+				.then(result => {
+					if (result.ok) {
 						const entry = signalMarkers.get(signalId);
 						if (entry) {
 							entry.mode = newMode;
-							entry.marker.setIcon(getSignalIcon(entry.aspect, entry.mode, signalType));
+							if (entry.marker)
+								entry.marker.setIcon(getSignalIcon(entry.aspect, entry.mode, signalType, entry.rotation));
 						}
 						const modeLabel = container.querySelector(`#sig-mode-label-${makeSafeSignalId(signalId)}`);
 						if (modeLabel) modeLabel.textContent = newMode;
@@ -5828,7 +6043,10 @@ function buildSignalPopup(signalId, signalType) {
 						if (aspectRow) aspectRow.style.display = e.target.checked ? 'block' : 'none';
 						setSignalStatus(signalId, container, `Mode set to ${newMode}.`);
 					} else {
-						setSignalStatus(signalId, container, 'Failed to set mode.', true);
+						const message = result.status === 403
+							? TXT('Нет прав на управление сигналами.', 'No permission to control signals.')
+							: 'Failed to set mode.';
+						setSignalStatus(signalId, container, message, true);
 						e.target.checked = !e.target.checked; // revert on failure
 					}
 				});
@@ -5842,14 +6060,20 @@ function buildSignalPopup(signalId, signalType) {
 			if (!aspectSelect) return;
 			const aspect = aspectSelect.value;
 			postSignalControl(signalId, { aspect })
-				.then(ok => {
-					setSignalStatus(signalId, container,
-						ok ? `Aspect set to ${aspect}.` : 'Failed to set aspect.', !ok);
+				.then(result => {
+					const ok = result.ok;
+					const message = ok
+						? `Aspect set to ${aspect}.`
+						: (result.status === 403
+							? TXT('Нет прав на управление сигналами.', 'No permission to control signals.')
+							: 'Failed to set aspect.');
+					setSignalStatus(signalId, container, message, !ok);
 					if (ok) {
 						const entry = signalMarkers.get(signalId);
 						if (entry) {
 							entry.aspect = aspect;
-							entry.marker.setIcon(getSignalIcon(entry.aspect, entry.mode, signalType));
+							if (entry.marker)
+								entry.marker.setIcon(getSignalIcon(entry.aspect, entry.mode, signalType, entry.rotation));
 						}
 					}
 				});
@@ -5874,7 +6098,7 @@ function postSignalControl(signalId, params) {
 		body: JSON.stringify({ signalId, ...params })
 	})
 		.then(r => {
-			if (r.ok || r.status === 204) return true;
+			if (r.ok || r.status === 204) return { ok: true, status: r.status };
 
 			if (r.status === 403) console.warn('No permission to control signal #' + signalId);
 			else if (r.status === 404) console.warn('Signal not found: #' + signalId);
@@ -5882,39 +6106,67 @@ function postSignalControl(signalId, params) {
 			else if (r.status === 401) console.warn('Unauthorized to control signal ' + signalId);
 			else if (r.status >= 500) console.warn('Server error (' + r.status + ') when controlling signal ' + signalId);
 
-			return false;
+			return { ok: false, status: r.status };
 		})
 		.catch(err => {
 			console.error(`Failed to control signal #${signalId}:`, err);
-			return false;
+			return { ok: false, status: 0 };
 		});
 }
 
 function updateAllSignals(signalsData) {
+	let addedSignals = false;
+	let visibilityChanged = false;
 	Object.entries(signalsData).forEach(([signalId, signalData]) => {
 		if (loggingEnabled)
 			console.log(`Updating signal ${signalId} with aspect ${signalData.CurrentAspectId} and mode ${signalData.Mode}`);
-		const existing = signalMarkers.get(signalId);
-		if (!existing)
+		let existing = signalMarkers.get(signalId);
+		if (!existing) {
+			if (!signalData.Position)
+				return;
+			existing = createSignalEntry(signalId, signalData);
+			addedSignals = true;
 			return;
+		}
+
+		if (signalData.Name && existing.name !== signalData.Name) {
+			existing.name = signalData.Name;
+			if (existing.marker && existing.marker.getElement())
+				existing.marker.getElement().title = existing.name;
+		}
+		if (signalData.Yard && existing.yard !== signalData.Yard) {
+			existing.yard = signalData.Yard;
+			visibilityChanged = true;
+		}
+		if (Array.isArray(signalData.Aspects) && signalData.Aspects.length)
+			existing.aspects = signalData.Aspects.slice();
 
 		const aspect = signalData.CurrentAspectId || 'OFF';
 		const mode = signalData.Mode ?? existing.mode;
+		const signalType = signalData.Type || existing.type;
+		const rotation = Number.isFinite(signalData.Rotation) ? signalData.Rotation : (existing.rotation ?? 0);
 
 		const aspectChanged = existing.aspect !== aspect;
 		const modeChanged = existing.mode !== mode;
+		const typeChanged = existing.type !== signalType;
+		const rotationChanged = Math.abs((existing.rotation ?? 0) - rotation) > 0.1;
 
 		// Update state first so setIcon uses the correct aspect+mode combination
 		if (aspectChanged) existing.aspect = aspect;
 		if (modeChanged) existing.mode = mode;
+		if (typeChanged) {
+			existing.type = signalType;
+			visibilityChanged = true;
+		}
+		if (rotationChanged) existing.rotation = rotation;
 
-		// Regenerate icon whenever aspect OR mode changes (both affect the icon URL)
-		if (aspectChanged || modeChanged) {
-			existing.marker.setIcon(getSignalIcon(existing.aspect, existing.mode, signalData.Type));
+		// Regenerate icon whenever aspect, mode, type or rotation changes
+		if ((aspectChanged || modeChanged || typeChanged || rotationChanged) && existing.marker) {
+			existing.marker.setIcon(getSignalIcon(existing.aspect, existing.mode, existing.type, existing.rotation));
 		}
 
 		// If the popup is currently open, patch the DOM directly so it stays live
-		if ((aspectChanged || modeChanged) && existing.marker.isPopupOpen()) {
+		if ((aspectChanged || modeChanged) && existing.marker && existing.marker.isPopupOpen()) {
 			const modeLabel = document.getElementById(`sig-mode-label-${makeSafeSignalId(signalId)}`);
 			const manualCb = document.getElementById(`sig-manual-${makeSafeSignalId(signalId)}`);
 			const aspectSel = document.getElementById(`sig-aspect-select-${makeSafeSignalId(signalId)}`);
@@ -5926,6 +6178,8 @@ function updateAllSignals(signalsData) {
 			if (aspectSel) aspectSel.value = aspect;
 		}
 	});
+	if ((addedSignals || visibilityChanged) && typeof syncSignalMarkers === 'function')
+		syncSignalMarkers();
 }
 
 /////////////////////
@@ -6072,58 +6326,76 @@ fetch(new URL('/player', location))
 // loco control
 
 const locoIdSelect = document.getElementById('locoControlLocoId');
-function updateLocoList() {
-	for (const elem of Array.from(locoIdSelect.children))
-		elem.remove();
-	const locoIds = Array.from(allCarData.entries())
-		.filter(([_, carData]) => carData.canBeControlled)
-		.map(([id, _]) => id.slice(2));
-	locoIds.sort();
-	for (const id of locoIds) {
-		const option = document.createElement('option');
-		option.textContent = id;
-		locoIdSelect.appendChild(option);
-	}
-}
-
-function isReverserButtonActive(faButton) {
-	return faButton.querySelector('svg').getAttribute('data-prefix') == 'fas';
-}
-
-function updateReverserButtons(reverser) {
-	const reverseButton = document.querySelector('#locoControlReverserReverseButton svg');
-	const newReverseStyle = reverser < 0.5 ? 'fas' : 'far';
-	if (reverseButton.getAttribute('data-prefix') != newReverseStyle)
-		reverseButton.setAttribute('data-prefix', newReverseStyle);
-
-	const forwardButton = document.querySelector('#locoControlReverserForwardButton svg');
-	const newForwardStyle = reverser > 0.5 ? 'fas' : 'far';
-	if (forwardButton.getAttribute('data-prefix') != newForwardStyle)
-		forwardButton.setAttribute('data-prefix', newForwardStyle);
-}
-
+const locoControlEmpty = document.getElementById('locoControlEmpty');
+const locoControlContent = document.getElementById('locoControlContent');
 const locoBrakePipeDisplay = document.getElementById('locoControlBrakePipe');
+const locoBrakePipeBar = document.getElementById('locoBrakePipeBar');
 const locoSpeedDisplay = document.getElementById('locoControlForwardSpeed');
 const locoTrainBrakeInput = document.getElementById('locoControlTrainBrakeInput');
 const locoIndependentBrakeInput = document.getElementById('locoControlIndependentBrakeInput');
 const locoReverserReverseButton = document.getElementById('locoControlReverserReverseButton');
+const locoReverserNeutralButton = document.getElementById('locoControlReverserNeutralButton');
 const locoReverserForwardButton = document.getElementById('locoControlReverserForwardButton');
 const locoThrottleInput = document.getElementById('locoControlThrottleInput');
 const locoControlCoupleButton = document.getElementById('locoControlCoupleButton');
 const locoControlUncoupleButton = document.getElementById('locoControlUncoupleButton');
 const locoControlUncoupleSelect = document.getElementById('locoControlUncoupleSelect');
+const locoControlWindow = document.getElementById('locoControlWindow');
+const locoWindowCloseButton = document.getElementById('locoWindowCloseButton');
+const locoControlEngineButton = document.getElementById('locoControlEngineButton');
+const locoControlReverserChip = document.getElementById('locoControlReverserChip');
+const locoControlThrottleChip = document.getElementById('locoControlThrottleChip');
+const locoControlSlipChip = document.getElementById('locoControlSlipChip');
+const locoControlHandbrakeChip = document.getElementById('locoControlHandbrakeChip');
+const locoControlThrottleValue = document.getElementById('locoControlThrottleValue');
+const locoControlIndependentBrakeValue = document.getElementById('locoControlIndependentBrakeValue');
+const locoControlTrainBrakeValue = document.getElementById('locoControlTrainBrakeValue');
+let locoListSignature = null;
+
+function updateLocoList() {
+	const locoIds = Array.from(allCarData.entries())
+		.filter(([_, carData]) => carData.canBeControlled)
+		.map(([id, _]) => id.slice(2))
+		.sort();
+	const signature = locoIds.join('|');
+	if (signature === locoListSignature)
+		return;
+	locoListSignature = signature;
+	const previous = locoIdSelect.value;
+	locoIdSelect.replaceChildren(...locoIds.map(id => {
+		const option = document.createElement('option');
+		option.value = id;
+		option.textContent = id;
+		return option;
+	}));
+	if (previous && locoIds.includes(previous))
+		locoIdSelect.value = previous;
+	else if (locoIds.length > 0)
+		locoIdSelect.value = locoIds[0];
+	updateLocoDisplay();
+}
+
+function updateReverserButtons(reverser) {
+	const value = Number(reverser) || 0;
+	locoReverserReverseButton.classList.toggle('locoReverserActive', value < 0.25);
+	locoReverserNeutralButton.classList.toggle('locoReverserActive', value >= 0.25 && value <= 0.75);
+	locoReverserForwardButton.classList.toggle('locoReverserActive', value > 0.75);
+}
+
+let locoUncoupleSignature = '';
 
 function updateCouplingControls(carData) {
-	const canCouple = carData.canCouple;
-	const carsInFront = carData.carsInFront;
-	const carsInRear = carData.carsInRear;
+	const canCouple = carData.canCouple === true;
+	const carsInFront = Number(carData.carsInFront) || 0;
+	const carsInRear = Number(carData.carsInRear) || 0;
 
 	locoControlCoupleButton.disabled = !canCouple;
 	locoControlUncoupleButton.disabled = carsInFront === 0 && carsInRear === 0;
 
-	if (locoControlUncoupleSelect.childElementCount == carsInFront + carsInRear) {
+	const signature = `${carsInFront}:${carsInRear}`;
+	if (signature === locoUncoupleSignature)
 		return;
-	}
+	locoUncoupleSignature = signature;
 
 	const options = [];
 	for (let i = carsInFront; i >= 1; i--)
@@ -6142,99 +6414,700 @@ function getControlledLocoGuid() {
 	return allCarData.get(`L-${locoIdSelect.value}`)?.guid;
 }
 
-function getControlledLocoData() {
-	const guid = getControlledLocoGuid();
-	if (guid) {
-		return fetch(`/car/${guid}`, location)
-			.then(resp => resp.json());
-	}
-}
-
 let locoTrainBrakeEditing = false;
 let locoIndependentBrakeEditing = false;
 let locoThrottleEditing = false;
 
-function updateLocoTrainBrakeInput(carData) {
-	if (locoTrainBrakeEditing)
+function setSliderDisplay(input, output, value, editing) {
+	if (editing)
 		return;
-	locoTrainBrakeInput.value = carData.trainBrake * 100;
+	const percent = Math.max(0, Math.min(100, Math.round((Number(value) || 0) * 100)));
+	input.value = String(percent);
+	if (output)
+		output.textContent = `${percent}%`;
+}
+
+function updateLocoTrainBrakeInput(carData) {
+	setSliderDisplay(locoTrainBrakeInput, locoControlTrainBrakeValue, carData.trainBrake, locoTrainBrakeEditing);
 }
 
 function updateLocoIndependentBrakeInput(carData) {
-	if (locoIndependentBrakeEditing)
-		return;
-	locoIndependentBrakeInput.value = carData.independentBrake * 100;
+	setSliderDisplay(locoIndependentBrakeInput, locoControlIndependentBrakeValue, carData.independentBrake, locoIndependentBrakeEditing);
 }
 
 function updateLocoThrottleInput(carData) {
-	if (locoThrottleEditing)
+	setSliderDisplay(locoThrottleInput, locoControlThrottleValue, carData.throttle, locoThrottleEditing);
+}
+
+function setLocoPanelAvailable(available) {
+	locoControlEmpty.style.display = available ? 'none' : 'block';
+	locoControlContent.style.display = available ? 'flex' : 'none';
+}
+
+let locoEnginePending = false;
+let locoEnginePendingTarget = null;
+let locoEnginePendingTimer = null;
+
+function updateLocoEngineButton(carData) {
+	if (!locoControlEngineButton)
 		return;
-	locoThrottleInput.value = carData.throttle * 100;
+	const engineOn = carData.engineOn === true;
+	if (locoEnginePending && locoEnginePendingTarget !== null && engineOn === locoEnginePendingTarget) {
+		locoEnginePending = false;
+		locoEnginePendingTarget = null;
+		clearTimeout(locoEnginePendingTimer);
+		locoEnginePendingTimer = null;
+		updateLocoDisplay();
+		return;
+	}
+	locoControlEngineButton.disabled = locoEnginePending;
+	locoControlEngineButton.textContent = locoEnginePending
+		? (locoEnginePendingTarget ? TXT('Запуск…', 'Starting…') : TXT('Остановка…', 'Stopping…'))
+		: engineOn ? TXT('Заглушить', 'Stop engine') : TXT('Запустить', 'Start engine');
+	locoControlEngineButton.classList.toggle('locoEngineRunning', engineOn);
+	locoControlEngineButton.title = engineOn
+		? TXT('Двигатель работает', 'Engine is running')
+		: TXT('Двигатель заглушен', 'Engine is stopped');
 }
 
 function updateLocoDisplay() {
-	getControlledLocoData()
-		.then(carData => {
-			locoBrakePipeDisplay.textContent = carData.brakePipe.toFixed(1);
-			locoSpeedDisplay.textContent = carData.forwardSpeed.toFixed(0);
-			updateLocoTrainBrakeInput(carData);
-			updateLocoIndependentBrakeInput(carData);
-			updateReverserButtons(carData.reverser);
-			updateLocoThrottleInput(carData);
-			updateCouplingControls(carData);
-		});
+	const locoId = locoIdSelect.value;
+	const carData = locoId ? allCarData.get(`L-${locoId}`) : null;
+	if (!carData || !carData.canBeControlled) {
+		setLocoPanelAvailable(false);
+		return;
+	}
+	setLocoPanelAvailable(true);
+
+	const speed = Math.abs(Number(carData.forwardSpeed) || 0);
+	const brakePipe = Number(carData.brakePipe) || 0;
+	locoSpeedDisplay.textContent = speed.toFixed(0);
+	locoBrakePipeDisplay.textContent = brakePipe.toFixed(1);
+	if (locoBrakePipeBar)
+		locoBrakePipeBar.style.height = `${Math.min(100, Math.max(0, brakePipe / 6 * 100))}%`;
+
+	updateLocoTrainBrakeInput(carData);
+	updateLocoIndependentBrakeInput(carData);
+	updateLocoThrottleInput(carData);
+	updateReverserButtons(carData.reverser);
+	updateCouplingControls(carData);
+	updateLocoEngineButton(carData);
+
+	const reverser = Number(carData.reverser) || 0;
+	locoControlReverserChip.textContent = reverser < 0.25
+		? TXT('Назад', 'Reverse')
+		: reverser > 0.75 ? TXT('Вперёд', 'Forward') : TXT('Нейтраль', 'Neutral');
+	const throttlePercent = Math.round((Number(carData.throttle) || 0) * 100);
+	locoControlThrottleChip.textContent = TXT(`Тяга ${throttlePercent}%`, `Throttle ${throttlePercent}%`);
+	locoControlSlipChip.classList.toggle('visible', carData.isSlipping === true);
+	locoControlHandbrakeChip.classList.toggle('visible', carData.handbrake === true);
 }
 
-let locoControlRefreshIntervalId;
-locoIdSelect.addEventListener('change', updateLocoDisplay);
-sidebar.on("content", e => {
+let locoControlRefreshIntervalId = null;
+let locoWindowVisible = false;
+
+function makeFloatingWindowDraggable(windowElement, handleElement, storageKey) {
+	if (!windowElement || !handleElement)
+		return;
+	const clampPosition = (left, top) => {
+		const width = windowElement.offsetWidth || 300;
+		const height = windowElement.offsetHeight || 200;
+		return {
+			left: Math.max(-width + 80, Math.min(window.innerWidth - 80, left)),
+			top: Math.max(0, Math.min(window.innerHeight - 32, top)),
+		};
+	};
+	try {
+		const saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
+		if (saved && Number.isFinite(saved.left) && Number.isFinite(saved.top)) {
+			const pos = clampPosition(saved.left, saved.top);
+			windowElement.style.left = `${pos.left}px`;
+			windowElement.style.top = `${pos.top}px`;
+		}
+	} catch (error) {
+		console.warn('Failed to load window position', error);
+	}
+	let drag = null;
+	const endDrag = event => {
+		if (!drag || (event && event.pointerId !== drag.pointerId))
+			return;
+		drag = null;
+		windowElement.classList.remove('windowDragging');
+		const rect = windowElement.getBoundingClientRect();
+		try {
+			localStorage.setItem(storageKey, JSON.stringify({ left: Math.round(rect.left), top: Math.round(rect.top) }));
+		} catch (error) {
+			console.warn('Failed to save window position', error);
+		}
+	};
+	handleElement.addEventListener('pointerdown', event => {
+		if (event.pointerType === 'mouse' && event.button !== 0)
+			return;
+		if (event.target && event.target.closest && event.target.closest('button, input, select, a'))
+			return;
+		const rect = windowElement.getBoundingClientRect();
+		drag = { pointerId: event.pointerId, dx: event.clientX - rect.left, dy: event.clientY - rect.top };
+		windowElement.classList.add('windowDragging');
+		try {
+			if (handleElement.setPointerCapture)
+				handleElement.setPointerCapture(event.pointerId);
+		} catch (error) {
+			// Synthetic/unsupported pointer events cannot be captured.
+		}
+		event.preventDefault();
+	});
+	handleElement.addEventListener('pointermove', event => {
+		if (!drag || event.pointerId !== drag.pointerId)
+			return;
+		event.preventDefault();
+		const pos = clampPosition(event.clientX - drag.dx, event.clientY - drag.dy);
+		windowElement.style.left = `${pos.left}px`;
+		windowElement.style.top = `${pos.top}px`;
+	});
+	handleElement.addEventListener('pointerup', endDrag);
+	handleElement.addEventListener('pointercancel', endDrag);
+}
+
+function toggleLocoWindow(force) {
+	if (!locoControlWindow)
+		return;
+	locoWindowVisible = force !== undefined ? force : !locoWindowVisible;
+	locoControlWindow.style.display = locoWindowVisible ? 'flex' : 'none';
+	const link = document.querySelector('.leaflet-sidebar-tabs a[href="#locoControlTab"]');
+	if (link && link.parentElement)
+		link.parentElement.classList.toggle('locoWindowActive', locoWindowVisible);
 	clearInterval(locoControlRefreshIntervalId);
-	if (e.id == "locoControlTab") {
+	locoControlRefreshIntervalId = null;
+	if (locoWindowVisible) {
+		updateLocoList();
+		updateLocoDisplay();
 		locoControlRefreshIntervalId = setInterval(updateLocoDisplay, 1000 / 9);
 	}
-});
-sidebar.on("closing", e => {
-	clearInterval(locoControlRefreshIntervalId);
-	locoControlRefreshIntervalId = undefined;
-})
+}
+
+document.addEventListener('click', event => {
+	const link = event.target && event.target.closest
+		? event.target.closest('.leaflet-sidebar-tabs a[href="#locoControlTab"]')
+		: null;
+	if (!link)
+		return;
+	event.preventDefault();
+	event.stopPropagation();
+	event.stopImmediatePropagation();
+	toggleLocoWindow();
+}, true);
+
+locoIdSelect.addEventListener('change', updateLocoDisplay);
+if (locoWindowCloseButton !== null)
+	locoWindowCloseButton.addEventListener('click', () => toggleLocoWindow(false));
+if (locoControlWindow) {
+	makeFloatingWindowDraggable(
+		locoControlWindow,
+		locoControlWindow.querySelector('.locoWindowHeader'),
+		'gorka.window.loco.v1');
+}
 
 function sendLocoCommand(command) {
 	const guid = getControlledLocoGuid();
 	if (guid) {
-		fetch(new URL(`/car/${guid}/control?${command}`, location), { method: 'POST' });
+		fetch(new URL(`/car/${guid}/control?${command}`, location), { method: 'POST' })
+			.catch(error => console.warn('Loco command failed', error));
 	}
 }
 
-function rangeCommandSender(parameter) {
-	return e => sendLocoCommand(`${parameter}=${e.target.value / 100}`);
+function rangeCommandSender(parameter, output) {
+	return e => {
+		const percent = Number(e.target.value) || 0;
+		if (output)
+			output.textContent = `${percent}%`;
+		sendLocoCommand(`${parameter}=${percent / 100}`);
+	};
 }
 
-locoTrainBrakeInput.addEventListener('input', rangeCommandSender('trainBrake'));
-locoIndependentBrakeInput.addEventListener('input', rangeCommandSender('independentBrake'));
-locoReverserReverseButton.addEventListener('click', e =>
-	sendLocoCommand(`reverser=${isReverserButtonActive(locoReverserReverseButton) ? 0.5 : 0}`));
-locoReverserForwardButton.addEventListener('click', e =>
-	sendLocoCommand(`reverser=${isReverserButtonActive(locoReverserForwardButton) ? 0.5 : 1}`));
-locoThrottleInput.addEventListener('input', rangeCommandSender('throttle'));
-locoControlCoupleButton.addEventListener('click', e =>
-	sendLocoCommand('couple=0'));
-locoControlUncoupleButton.addEventListener('click', e =>
-	sendLocoCommand(`uncouple=${locoControlUncoupleSelect.value}`));
+function bindRangeEditing(input, setEditing) {
+	const end = () => {
+		if (!setEditing(false))
+			return;
+		updateLocoDisplay();
+	};
+	input.addEventListener('pointerdown', () => setEditing(true));
+	input.addEventListener('pointerup', end);
+	input.addEventListener('pointercancel', end);
+	input.addEventListener('blur', end);
+}
 
-locoTrainBrakeInput.addEventListener("mousedown", () => locoTrainBrakeEditing = true);
-locoTrainBrakeInput.addEventListener("mouseup", () => {
-	locoTrainBrakeEditing = false;
-	updateLocoDisplay();
+bindRangeEditing(locoTrainBrakeInput, state => { if (state) locoTrainBrakeEditing = true; else { const was = locoTrainBrakeEditing; locoTrainBrakeEditing = false; return was; } });
+bindRangeEditing(locoIndependentBrakeInput, state => { if (state) locoIndependentBrakeEditing = true; else { const was = locoIndependentBrakeEditing; locoIndependentBrakeEditing = false; return was; } });
+bindRangeEditing(locoThrottleInput, state => { if (state) locoThrottleEditing = true; else { const was = locoThrottleEditing; locoThrottleEditing = false; return was; } });
+
+locoTrainBrakeInput.addEventListener('input', rangeCommandSender('trainBrake', locoControlTrainBrakeValue));
+locoIndependentBrakeInput.addEventListener('input', rangeCommandSender('independentBrake', locoControlIndependentBrakeValue));
+locoThrottleInput.addEventListener('input', rangeCommandSender('throttle', locoControlThrottleValue));
+
+locoReverserReverseButton.addEventListener('click', () => sendLocoCommand('reverser=0'));
+locoReverserNeutralButton.addEventListener('click', () => sendLocoCommand('reverser=0.5'));
+locoReverserForwardButton.addEventListener('click', () => sendLocoCommand('reverser=1'));
+if (locoControlEngineButton) {
+	locoControlEngineButton.addEventListener('click', () => {
+		const carId = `L-${locoIdSelect.value}`;
+		const carData = locoIdSelect.value ? allCarData.get(carId) : null;
+		if (!carData || !carData.canBeControlled)
+			return;
+		const targetOn = carData.engineOn !== true;
+		locoEnginePending = true;
+		locoEnginePendingTarget = targetOn;
+		locoControlEngineButton.disabled = true;
+		locoControlEngineButton.textContent = targetOn ? TXT('Запуск…', 'Starting…') : TXT('Остановка…', 'Stopping…');
+		sendLocoCommand(`engine=${targetOn ? 1 : 0}`);
+		clearTimeout(locoEnginePendingTimer);
+		locoEnginePendingTimer = setTimeout(() => {
+			locoEnginePending = false;
+			locoEnginePendingTarget = null;
+			updateLocoDisplay();
+		}, 6500);
+	});
+}
+locoControlCoupleButton.addEventListener('click', () => sendLocoCommand('couple=0'));
+locoControlUncoupleButton.addEventListener('click', () => sendLocoCommand(`uncouple=${locoControlUncoupleSelect.value}`));
+function localizeLocoPanel() {
+	const set = (id, ru, en) => {
+		const element = document.getElementById(id);
+		if (element !== null)
+			element.textContent = TXT(ru, en);
+	};
+	set('locoControlTitle', 'Локомотив', 'Locomotive');
+	set('locoControlEmpty', 'Нет управляемых локомотивов', 'No controllable locomotives');
+	set('locoControlLocoLabel', 'L-', 'L-');
+	set('locoControlSpeedLabel', 'Скорость', 'Speed');
+	set('locoControlBrakePipeLabel', 'Тормозная магистраль', 'Brake pipe');
+	set('locoControlThrottleLabel', 'Тяга', 'Throttle');
+	set('locoControlIndependentBrakeLabel', 'Независимый тормоз', 'Ind. brake');
+	set('locoControlTrainBrakeLabel', 'Тормоз поезда', 'Train brake');
+	set('locoControlReverserLabel', 'Реверс', 'Reverser');
+	set('locoControlNeutralLabel', 'N', 'N');
+	set('locoControlCouplingLabel', 'Сцепка', 'Coupling');
+	set('locoControlCoupleButton', 'Сцепить', 'Couple');
+	set('locoControlUncoupleButton', 'Расцепить', 'Uncouple');
+	set('locoControlSlipChip', 'Проскальзывание', 'Slipping');
+	set('locoControlHandbrakeChip', 'Ручник', 'Handbrake');
+	if (locoControlEngineButton !== null)
+		locoControlEngineButton.textContent = TXT('Запустить', 'Start engine');
+	if (locoReverserReverseButton !== null)
+		locoReverserReverseButton.title = TXT('Назад', 'Reverse');
+	if (locoReverserForwardButton !== null)
+		locoReverserForwardButton.title = TXT('Вперёд', 'Forward');
+}
+localizeLocoPanel();
+
+
+/////////////////////
+// shared map drawings (whiteboard)
+
+let drawingsState = { revision: -1, items: [] };
+const drawingLayers = new Map();
+const drawingRenderer = L.svg({ pane: 'gorkaDrawingsPane' });
+const drawingsLayerGroup = L.layerGroup().addTo(map);
+let drawingTool = null;
+let drawingOverlay = null;
+let drawingStroke = null;
+let drawingTextInput = null;
+let drawingHint = null;
+let drawingItemCount = null;
+const drawingColorInputDefault = '#ff5252';
+
+function escapeDrawingText(value) {
+	return String(value || '')
+		.replace(/&/g, '&amp;')
+		.replace(/</g, '&lt;')
+		.replace(/>/g, '&gt;')
+		.replace(/"/g, '&quot;')
+		.replace(/'/g, '&#39;');
+}
+
+function drawingColor() {
+	const input = document.getElementById('drawColorInput');
+	return input && /^#[0-9a-fA-F]{6}$/.test(input.value) ? input.value : drawingColorInputDefault;
+}
+
+function drawingWidth() {
+	const input = document.getElementById('drawWidthInput');
+	const value = Number(input ? input.value : 4);
+	return Number.isFinite(value) ? Math.max(1, Math.min(16, value)) : 4;
+}
+
+function createDrawingLayer(item) {
+	if (!item || typeof item !== 'object')
+		return null;
+	const color = /^#[0-9a-fA-F]{6}$/.test(item.color || '') ? item.color : drawingColorInputDefault;
+	const width = Math.max(1, Math.min(16, Number(item.width) || 4));
+	if (item.kind === 'text') {
+		const lat = Number(item.lat);
+		const lng = Number(item.lng);
+		if (!Number.isFinite(lat) || !Number.isFinite(lng))
+			return null;
+		const fontSize = Math.max(12, Math.min(48, 10 + width * 3));
+		const html = `<span class="mapDrawingText" style="color:${color};font-size:${fontSize}px">${escapeDrawingText(item.text)}</span>`;
+		return L.marker([lat, lng], {
+			interactive: false,
+			keyboard: false,
+			pane: 'gorkaDrawingsPane',
+			icon: L.divIcon({
+				className: 'mapDrawingTextIcon',
+				html,
+				iconSize: null,
+				iconAnchor: [0, 0],
+			}),
+		});
+	}
+	if (item.kind === 'path') {
+		const points = Array.isArray(item.points)
+			? item.points
+				.filter(pair => Array.isArray(pair) && pair.length >= 2)
+				.map(pair => [Number(pair[0]), Number(pair[1])])
+				.filter(pair => Number.isFinite(pair[0]) && Number.isFinite(pair[1]))
+			: [];
+		if (points.length < 2)
+			return null;
+		return L.polyline(points, {
+			color,
+			weight: width,
+			opacity: 0.9,
+			lineCap: 'round',
+			lineJoin: 'round',
+			interactive: false,
+			renderer: drawingRenderer,
+		});
+	}
+	return null;
+}
+
+function updateDrawItemCount() {
+	if (drawingItemCount === null)
+		return;
+	const count = drawingsState.items.length;
+	drawingItemCount.textContent = TXT(`Рисунков: ${count}`, `Drawings: ${count}`);
+}
+
+function renderDrawings() {
+	drawingsLayerGroup.clearLayers();
+	drawingLayers.clear();
+	for (const item of drawingsState.items) {
+		const layer = createDrawingLayer(item);
+		if (layer === null)
+			continue;
+		drawingsLayerGroup.addLayer(layer);
+		if (item.id)
+			drawingLayers.set(item.id, layer);
+	}
+	updateDrawItemCount();
+}
+
+function applyDrawingsState(data) {
+	if (!data || !Array.isArray(data.items))
+		return;
+	const revision = Number.isFinite(Number(data.revision)) ? Number(data.revision) : 0;
+	if (revision === drawingsState.revision)
+		return;
+	drawingsState = {
+		revision,
+		items: data.items.filter(item => item && typeof item === 'object'),
+	};
+	renderDrawings();
+}
+
+function drawEventLatLng(event) {
+	const rect = map.getContainer().getBoundingClientRect();
+	const point = L.point(event.clientX - rect.left, event.clientY - rect.top);
+	return map.containerPointToLatLng(point);
+}
+
+async function sendDrawingAdd(payload) {
+	try {
+		const response = await fetch(new URL('/drawings/add', location), {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(payload),
+		});
+		const data = await response.json().catch(() => null);
+		if (!response.ok)
+			throw new Error((data && data.error) || `HTTP ${response.status}`);
+		if (data)
+			applyDrawingsState(data);
+	} catch (error) {
+		showRouteBanner(TXT(`Не удалось добавить рисунок: ${error.message}`, `Failed to add drawing: ${error.message}`), 'error', 6000);
+	}
+}
+
+async function sendDrawingDelete(id) {
+	try {
+		const response = await fetch(new URL('/drawings/delete', location), {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ id }),
+		});
+		const data = await response.json().catch(() => null);
+		if (!response.ok)
+			throw new Error((data && data.error) || `HTTP ${response.status}`);
+		if (data)
+			applyDrawingsState(data);
+	} catch (error) {
+		showRouteBanner(TXT(`Не удалось удалить рисунок: ${error.message}`, `Failed to delete drawing: ${error.message}`), 'error', 6000);
+	}
+}
+
+async function clearDrawings() {
+	if (!window.confirm(TXT('Очистить все рисунки на карте?', 'Clear all drawings on the map?')))
+		return;
+	try {
+		const response = await fetch(new URL('/drawings/clear', location), {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ scope: 'all' }),
+		});
+		const data = await response.json().catch(() => null);
+		if (!response.ok)
+			throw new Error((data && data.error) || `HTTP ${response.status}`);
+		if (data)
+			applyDrawingsState(data);
+	} catch (error) {
+		showRouteBanner(TXT(`Не удалось очистить рисунки: ${error.message}`, `Failed to clear drawings: ${error.message}`), 'error', 6000);
+	}
+}
+
+function cancelDrawingStroke() {
+	if (drawingStroke !== null && drawingStroke.preview)
+		map.removeLayer(drawingStroke.preview);
+	drawingStroke = null;
+}
+
+function updateDrawingHint() {
+	if (drawingHint === null)
+		return;
+	if (drawingTool === 'pen')
+		drawingHint.textContent = TXT('Кисть: зажмите кнопку мыши и рисуйте на карте.', 'Pen: hold the mouse button and draw on the map.');
+	else if (drawingTool === 'text')
+		drawingHint.textContent = TXT('Текст: введите надпись и кликните по карте.', 'Text: enter a label and click the map.');
+	else if (drawingTool === 'eraser')
+		drawingHint.textContent = TXT('Ластик: кликните по рисунку или надписи, чтобы удалить.', 'Eraser: click a drawing or label to remove.');
+	else
+		drawingHint.textContent = TXT('Выберите инструмент, чтобы рисовать на карте. Рисунки видят все диспетчеры.', 'Choose a tool to draw on the map. All dispatchers see the drawings.');
+	const textRow = document.getElementById('drawTextRow');
+	if (textRow !== null)
+		textRow.style.display = drawingTool === 'text' ? 'block' : 'none';
+}
+
+function setDrawingTool(tool) {
+	const next = tool === drawingTool ? null : tool;
+	cancelDrawingStroke();
+	drawingTool = next;
+	for (const [id, name] of [
+		['drawPenButton', 'pen'],
+		['drawTextButton', 'text'],
+		['drawEraserButton', 'eraser'],
+	]) {
+		const button = document.getElementById(id);
+		if (button !== null)
+			button.classList.toggle('drawToolActive', drawingTool === name);
+	}
+	updateDrawingHint();
+	if (drawingTool === null) {
+		if (drawingOverlay !== null) {
+			drawingOverlay.className = 'drawOverlay';
+		}
+		return;
+	}
+	const overlay = ensureDrawOverlay();
+	overlay.className = `drawOverlay drawOverlayActive drawTool${drawingTool === 'pen' ? 'Pen' : drawingTool === 'text' ? 'Text' : 'Eraser'}`;
+	if (drawingTool === 'text' && drawingTextInput !== null)
+		drawingTextInput.focus();
+}
+
+function nearestDrawingAt(latlng) {
+	const point = map.latLngToContainerPoint(latlng);
+	let bestId = null;
+	let bestDistance = Infinity;
+	for (const item of drawingsState.items) {
+		if (item.kind === 'text') {
+			const p = map.latLngToContainerPoint([Number(item.lat), Number(item.lng)]);
+			const distance = p.distanceTo(point);
+			if (distance < 32 && distance < bestDistance) {
+				bestDistance = distance;
+				bestId = item.id;
+			}
+		} else if (item.kind === 'path' && Array.isArray(item.points)) {
+			let prev = null;
+			for (const pair of item.points) {
+				if (!Array.isArray(pair) || pair.length < 2)
+					continue;
+				const current = map.latLngToContainerPoint([Number(pair[0]), Number(pair[1])]);
+				if (prev !== null) {
+					const dx = current.x - prev.x;
+					const dy = current.y - prev.y;
+					const lenSq = dx * dx + dy * dy;
+					const t = lenSq === 0 ? 0 : Math.max(0, Math.min(1, ((point.x - prev.x) * dx + (point.y - prev.y) * dy) / lenSq));
+					const cx = prev.x + t * dx;
+					const cy = prev.y + t * dy;
+					const distance = Math.hypot(point.x - cx, point.y - cy);
+					if (distance < 14 + (Number(item.width) || 4) && distance < bestDistance) {
+						bestDistance = distance;
+						bestId = item.id;
+					}
+				}
+				prev = current;
+			}
+		}
+	}
+	return bestId;
+}
+
+function handleDrawPointerDown(event) {
+	if (!drawingTool)
+		return;
+	event.preventDefault();
+	const latlng = drawEventLatLng(event);
+	if (drawingTool === 'text') {
+		const text = drawingTextInput !== null ? drawingTextInput.value.trim() : '';
+		if (!text) {
+			showRouteBanner(TXT('Введите текст надписи.', 'Enter label text.'), 'error', 4000);
+			if (drawingTextInput !== null)
+				drawingTextInput.focus();
+			return;
+		}
+		sendDrawingAdd({
+			kind: 'text',
+			text,
+			lat: Number(latlng.lat.toFixed(6)),
+			lng: Number(latlng.lng.toFixed(6)),
+			color: drawingColor(),
+			width: drawingWidth(),
+		});
+		return;
+	}
+	if (drawingTool === 'eraser') {
+		const id = nearestDrawingAt(latlng);
+		if (id)
+			sendDrawingDelete(id);
+		return;
+	}
+	if (drawingTool === 'pen') {
+		cancelDrawingStroke();
+		drawingStroke = {
+			pointerId: event.pointerId,
+			points: [latlng],
+			preview: L.polyline([latlng], {
+				color: drawingColor(),
+				weight: drawingWidth(),
+				opacity: 0.9,
+				lineCap: 'round',
+				lineJoin: 'round',
+				interactive: false,
+				renderer: drawingRenderer,
+			}).addTo(map),
+		};
+		try {
+			if (drawingOverlay.setPointerCapture)
+				drawingOverlay.setPointerCapture(event.pointerId);
+		} catch (error) {
+			// Synthetic/unsupported pointer events cannot be captured.
+		}
+	}
+}
+
+function handleDrawPointerMove(event) {
+	if (drawingStroke === null || event.pointerId !== drawingStroke.pointerId)
+		return;
+	event.preventDefault();
+	const latlng = drawEventLatLng(event);
+	const last = drawingStroke.points[drawingStroke.points.length - 1];
+	if (last && map.latLngToContainerPoint(last).distanceTo(map.latLngToContainerPoint(latlng)) < 2)
+		return;
+	if (drawingStroke.points.length >= 2000)
+		return;
+	drawingStroke.points.push(latlng);
+	drawingStroke.preview.setLatLngs(drawingStroke.points);
+}
+
+function handleDrawPointerUp(event) {
+	if (drawingStroke === null || event.pointerId !== drawingStroke.pointerId)
+		return;
+	event.preventDefault();
+	const stroke = drawingStroke;
+	drawingStroke = null;
+	if (stroke.preview)
+		map.removeLayer(stroke.preview);
+	if (stroke.points.length < 2)
+		return;
+	sendDrawingAdd({
+		kind: 'path',
+		points: stroke.points.map(p => [Number(p.lat.toFixed(6)), Number(p.lng.toFixed(6))]),
+		color: drawingColor(),
+		width: drawingWidth(),
+	});
+}
+
+function ensureDrawOverlay() {
+	if (drawingOverlay !== null)
+		return drawingOverlay;
+	drawingOverlay = document.createElement('div');
+	drawingOverlay.id = 'drawOverlay';
+	drawingOverlay.className = 'drawOverlay';
+	document.body.appendChild(drawingOverlay);
+	drawingOverlay.addEventListener('pointerdown', handleDrawPointerDown);
+	drawingOverlay.addEventListener('pointermove', handleDrawPointerMove);
+	drawingOverlay.addEventListener('pointerup', handleDrawPointerUp);
+	drawingOverlay.addEventListener('pointercancel', handleDrawPointerUp);
+	window.addEventListener('pointerup', handleDrawPointerUp);
+	window.addEventListener('pointercancel', handleDrawPointerUp);
+	return drawingOverlay;
+}
+
+function localizeDrawPanel() {
+	const set = (id, ru, en) => {
+		const element = document.getElementById(id);
+		if (element !== null)
+			element.textContent = TXT(ru, en);
+	};
+	set('drawTitle', 'Рисование', 'Drawing');
+	set('drawPenButton', 'Кисть', 'Pen');
+	set('drawTextButton', 'Текст', 'Text');
+	set('drawEraserButton', 'Ластик', 'Eraser');
+	set('drawColorLabel', 'Цвет', 'Color');
+	set('drawWidthLabel', 'Толщина', 'Width');
+	set('drawClearAllButton', 'Очистить всё', 'Clear all');
+	drawingTextInput = document.getElementById('drawTextInput');
+	drawingHint = document.getElementById('drawHint');
+	drawingItemCount = document.getElementById('drawItemCount');
+	if (drawingTextInput !== null)
+		drawingTextInput.placeholder = TXT('Текст надписи…', 'Label text…');
+	const colorInput = document.getElementById('drawColorInput');
+	if (colorInput !== null && !/^#[0-9a-fA-F]{6}$/.test(colorInput.value))
+		colorInput.value = drawingColorInputDefault;
+	const widthInput = document.getElementById('drawWidthInput');
+	const widthValue = document.getElementById('drawWidthValue');
+	if (widthInput !== null && widthValue !== null) {
+		widthValue.textContent = widthInput.value;
+		widthInput.addEventListener('input', () => { widthValue.textContent = widthInput.value; });
+	}
+	const pen = document.getElementById('drawPenButton');
+	const text = document.getElementById('drawTextButton');
+	const eraser = document.getElementById('drawEraserButton');
+	if (pen !== null) pen.addEventListener('click', () => setDrawingTool('pen'));
+	if (text !== null) text.addEventListener('click', () => setDrawingTool('text'));
+	if (eraser !== null) eraser.addEventListener('click', () => setDrawingTool('eraser'));
+	const clear = document.getElementById('drawClearAllButton');
+	if (clear !== null) clear.addEventListener('click', clearDrawings);
+	updateDrawingHint();
+	updateDrawItemCount();
+}
+
+localizeDrawPanel();
+sidebar.on('content', e => {
+	if (e.id !== 'drawTab' && drawingTool !== null)
+		setDrawingTool(null);
 });
-locoIndependentBrakeInput.addEventListener("mousedown", () => locoIndependentBrakeEditing = true);
-locoIndependentBrakeInput.addEventListener("mouseup", () => {
-	locoIndependentBrakeEditing = false;
-	updateLocoDisplay();
-});
-locoThrottleInput.addEventListener("mousedown", () => locoThrottleEditing = true);
-locoThrottleInput.addEventListener("mouseup", () => {
-	locoThrottleEditing = false;
-	updateLocoDisplay();
+sidebar.on('closing', () => {
+	if (drawingTool !== null)
+		setDrawingTool(null);
 });
 
 
@@ -6476,7 +7349,7 @@ function createNewCar(carId, carData) {
 	const overlay = L.svgOverlay(
 		createCarOverlay(carId, carData),
 		getCarOverlayBounds(carId, carData),
-		{ interactive: true, bubblingMouseEvents: false })
+		{ interactive: true, bubblingMouseEvents: false, pane: 'gorkaObjectsPane' })
 		.addEventListener('click', e => {
 			if (humpPrepareMode) {
 				prepareTrain(carId);
@@ -6597,10 +7470,8 @@ function updatescaleMarkerFactor() {
 		});
 	}
 
-	// Refresh signal icons so their size tracks the current zoom level
-	signalMarkers.forEach(({ marker, aspect, mode, type }) => {
-		marker.setIcon(getSignalIcon(aspect, mode, type));
-	});
+	// Signal icons use a fixed pixel size and are not recreated on zoom:
+	// recreating ~1900 DOM markers on every zoomend caused visible freezes.
 }
 
 // Update the loco selection sidebar. Shows ordered list of L- IDs with checkboxes.
@@ -6781,16 +7652,20 @@ function searchAll(query) {
 			});
 	}
 
-	// Signals — search by signal ID
-	for (const [signalId] of signalMarkers) {
-		if (signalId.toLowerCase().includes(q))
+	// Signals — search by ID, display name and yard
+	for (const [signalId, entry] of signalMarkers) {
+		const name = entry.name || signalId;
+		const haystack = `${signalId} ${name} ${entry.yard || ''}`.toLowerCase();
+		if (haystack.includes(q)) {
+			const extra = [entry.yard, signalId].filter(Boolean).join(' ');
 			results.push({
-				label: `[S] ${signalId}`,
+				label: `[S] ${name}${extra ? ` (${extra})` : ''}`,
 				go() {
 					stopFollowing();
-					map.setView(signalMarkers.get(signalId).marker.getLatLng(), initialZoom);
+					map.setView(entry.position, initialZoom);
 				}
 			});
+		}
 	}
 
 	// Locos — search by loco ID (L- prefix)
@@ -6925,11 +7800,32 @@ const sessionId = uuidv4();
 const updateInterval = 100;
 let updateStart;
 
+let connectionLost = false;
+
+function setConnectionStatus(connected) {
+	const element = document.getElementById('connectionStatus');
+	if (element === null)
+		return;
+	connectionLost = !connected;
+	element.textContent = connected ? '' : TXT(
+		'Нет связи с хостом, переподключение…',
+		'No connection to host, reconnecting…');
+	element.classList.toggle('visible', !connected);
+}
+
+window.addEventListener('offline', () => setConnectionStatus(false));
+window.addEventListener('online', () => {
+	const element = document.getElementById('connectionStatus');
+	if (element !== null && connectionLost)
+		element.classList.add('visible');
+});
+
 function updateOnce() {
 	updateStart = performance.now();
 	return fetch(new URL(`/updates/${sessionId}`, location))
 		.then(resp => {
 			if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+			setConnectionStatus(true);
 			return resp.json();
 		})
 		.then(updateData => {
@@ -6959,6 +7855,9 @@ function updateOnce() {
 					case 'routeFlash':
 						applyRouteFlash(data);
 						break;
+					case 'drawings':
+						applyDrawingsState(data);
+						break;
 					default:
 						const segments = tag.split('-');
 						switch (segments[0]) {
@@ -6978,9 +7877,11 @@ function updateLoop() {
 	updateOnce()
 		.catch(err => {
 			console.error('Update failed:', err);
+			setConnectionStatus(false);
+			updateStart = performance.now() - updateInterval + 1000;
 		})
 		.then(_ => {
-			const timeToNextUpdate = (updateStart + updateInterval) - performance.now();
+			const timeToNextUpdate = Math.max(0, (updateStart + updateInterval) - performance.now());
 			setTimeout(updateLoop, timeToNextUpdate);
 		});
 }
@@ -6993,11 +7894,6 @@ setInterval(() => {
 
 /////////////////////
 // signal visibility
-
-const validYards = new Set([
-	'IMW', 'MF', 'CP', 'CW', 'SW', 'FRS', 'OWC', 'FM', 'SM', 'FRC',
-	'OR', 'FF', 'IME', 'MB', 'OWN', 'GF', 'CME', 'HB', 'CS', 'CMS'
-]);
 
 const signalVisibility = {
 	show: true,
@@ -7012,22 +7908,15 @@ function yardFromSignalId(signalId) {
 	return part ? part.split(':')[0] : null;
 }
 
-function applySignalVisibility() {
-	signalMarkers.forEach(({ marker, type }, signalId) => {
-		const yard = yardFromSignalId(signalId);
-		const yardVisible = yard ? (signalVisibility.yards[yard] ?? true) : true;
-		const distantVisible = type === 'Distant' ? signalVisibility.distant : true;
-		const visible = signalVisibility.show
-			&& signalVisibility.all
-			&& yardVisible
-			&& distantVisible;
+function yardForSignal(signalId) {
+	const entry = signalMarkers.get(signalId);
+	if (entry && entry.yard)
+		return entry.yard;
+	return yardFromSignalId(signalId);
+}
 
-		if (visible) {
-			if (!map.hasLayer(marker)) marker.addTo(map);
-		} else {
-			if (map.hasLayer(marker)) marker.remove();
-		}
-	});
+function applySignalVisibility() {
+	syncSignalMarkers();
 }
 
 function buildSignalsSidebar(installed) {
@@ -7040,7 +7929,7 @@ function buildSignalsSidebar(installed) {
 	}
 
 	const presentYards = [...new Set(
-		[...signalMarkers.keys()].map(yardFromSignalId).filter(y => y && validYards.has(y))
+		[...signalMarkers.keys()].map(yardForSignal).filter(y => y)
 	)].sort();
 
 	presentYards.forEach(yard => { signalVisibility.yards[yard] = true; });
@@ -7111,11 +8000,16 @@ const signalsReady = junctionsReady
 		if (allSignalsData !== null) {
 			signalsInstalled = true;
 			Object.entries(allSignalsData).forEach(([signalId, signalData]) =>
-				createSignalMarker(signalId, signalData));
+				createSignalEntry(signalId, signalData));
+			syncSignalMarkers();
 		}
 	});
 
+map.on('moveend', () => syncSignalMarkers());
+map.on('zoomend', () => syncSignalMarkers());
+
 signalsReady.then(_ => {
 	buildSignalsSidebar(signalsInstalled);
+	syncSignalMarkers();
 	updateLoop();
 });

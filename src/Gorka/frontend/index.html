@@ -13,7 +13,7 @@
 	<script src="https://cdn.jsdelivr.net/npm/@zerowastemap/leaflet.zoomhome@1.0.0/index.min.js"></script>
 	<script src="https://cdn.jsdelivr.net/npm/tablesort@5.2.1/src/tablesort.js" integrity="sha256-ams/0yjSE7HGIRWB/A3VtW3Z24eOT+5z0z9d1pms7T4=" crossorigin="anonymous"></script>
 </head>
-<body>
+<body class="theme-dark">
 	<div id="sidebar" class="leaflet-sidebar collapsed">
 		<div class="leaflet-sidebar-tabs">
 			<ul role="tablist">
@@ -21,6 +21,7 @@
 				<li><a href="#locoFilterTab" role="tab"><i class="fas fa-eye" title="Loco select"></i></a></li>
 				<li><a href="#jobsTab" role="tab"><i class="fas fa-clipboard-list" title="Jobs"></i></a></li>
 				<li><a href="#locoControlTab" role="tab"><i class="fas fa-gamepad" title="Loco Control"></i></a></li>
+				<li><a href="#drawTab" role="tab"><i class="fas fa-pen" title="Draw"></i></a></li>
 				<li><a href="#settingsTab" role="tab"><i class="fas fa-cog" title="Settings"></i></a></li>
 				<li><a href="#signals-sidebar" role="tab"><i class="fas fa-traffic-light" title="Signals"></i></a></li>
 			</ul>
@@ -61,41 +62,34 @@
 					<tbody id="jobListBody"></tbody>
 				</table>
 			</div>
-			<div class="leaflet-sidebar-pane" id="locoControlTab">
+			<div class="leaflet-sidebar-pane" id="locoControlTab" style="display:none"></div>
+			<div class="leaflet-sidebar-pane" id="drawTab">
 				<h1 class="leaflet-sidebar-header">
-					Loco control
+					<span id="drawTitle">Drawing</span>
 					<span class="leaflet-sidebar-close"><i class="fa fa-caret-left"></i></span>
 				</h1>
-				<div id="locoControlIndicators">
-					<label for="locoControlLocoId">L-</label>
-					<select id="locoControlLocoId"></select>
-					<span id="locoControlBrakePipe"></span> bar
-					<span id="locoControlForwardSpeed"></span> km/h
-				</div>
-				<div id="locoControlControls">
-					<div>
-						<label for="locoControlTrainBrakeInput">Train Brk</label>
-						<input id="locoControlTrainBrakeInput" type="range">
+				<div class="drawPanel">
+					<div class="drawToolRow">
+						<button id="drawPenButton" type="button" class="drawToolButton">Pen</button>
+						<button id="drawTextButton" type="button" class="drawToolButton">Text</button>
+						<button id="drawEraserButton" type="button" class="drawToolButton">Eraser</button>
 					</div>
-					<div>
-						<label for="locoControlIndependentBrakeInput">Indep Brk</label>
-						<input id="locoControlIndependentBrakeInput" type="range">
+					<div class="drawOptionRow">
+						<label for="drawColorInput" id="drawColorLabel">Color</label>
+						<input id="drawColorInput" type="color" value="#ff5252">
 					</div>
-					<div>
-						<label>Reverser</label>
-						<span id="locoControlReverserReverseButton" class="locoControlButton" locoControlCommand="reverse"><i class="far fa-play-circle fa-flip-horizontal" title="Reverse"></i></span>
-						<span id="locoControlReverserForwardButton" class="locoControlButton" locoControlCommand="forward"><i class="far fa-play-circle" title="Forward"></i></span>
+					<div class="drawOptionRow">
+						<label for="drawWidthInput" id="drawWidthLabel">Width</label>
+						<input id="drawWidthInput" type="range" min="1" max="12" value="4">
+						<span id="drawWidthValue">4</span>
 					</div>
-					<div>
-						<label for="locoControlThrottleInput">Throttle</label>
-						<input id="locoControlThrottleInput" type="range">
+					<div class="drawTextRow" id="drawTextRow">
+						<input id="drawTextInput" type="text" maxlength="120" placeholder="Text...">
 					</div>
-					<div>
-						<button id="locoControlCoupleButton">Couple</button>
-					</div>
-					<div>
-						<button id="locoControlUncoupleButton">Uncouple</button>
-						<select id="locoControlUncoupleSelect"></select>
+					<div id="drawHint" class="drawHint"></div>
+					<div class="drawFooter">
+						<span id="drawItemCount"></span>
+						<button id="drawClearAllButton" type="button" class="drawClearButton">Clear all</button>
 					</div>
 				</div>
 			</div>
@@ -147,11 +141,88 @@
 		</div>
 	</div>
 	<div id="map" class="dark" style="height:100vh"></div>
+	<div id="locoControlWindow" class="locoWindow" style="display:none">
+		<div class="locoWindowHeader">
+			<span id="locoControlTitle">Loco control</span>
+			<button id="locoWindowCloseButton" type="button" class="kzpCloseButton" title="Close">×</button>
+		</div>
+		<div class="locoWindowBody">
+			<div id="locoControlEmpty" class="locoEmpty">No controllable locomotives</div>
+			<div id="locoControlContent">
+				<div class="locoSelectorRow">
+					<label for="locoControlLocoId" id="locoControlLocoLabel">L-</label>
+					<select id="locoControlLocoId"></select>
+				</div>
+				<button id="locoControlEngineButton" type="button" class="locoEngineButton">Start engine</button>
+				<div class="locoGauges">
+					<div class="locoGauge locoGaugeSpeed">
+						<div class="locoGaugeLabel" id="locoControlSpeedLabel">Speed</div>
+						<div class="locoGaugeValue"><span id="locoControlForwardSpeed">0</span><span class="locoGaugeUnit">km/h</span></div>
+					</div>
+					<div class="locoGauge locoGaugePressure">
+						<div class="locoGaugeLabel" id="locoControlBrakePipeLabel">Brake pipe</div>
+						<div class="locoPressureRow">
+							<div class="locoGaugeValue"><span id="locoControlBrakePipe">0.0</span><span class="locoGaugeUnit">bar</span></div>
+							<div class="locoPressureTrack"><div id="locoBrakePipeBar" class="locoPressureFill"></div></div>
+						</div>
+					</div>
+				</div>
+				<div class="locoStatusRow">
+					<span id="locoControlReverserChip" class="locoChip"></span>
+					<span id="locoControlThrottleChip" class="locoChip"></span>
+					<span id="locoControlSlipChip" class="locoChip locoWarningChip">Slipping</span>
+					<span id="locoControlHandbrakeChip" class="locoChip locoWarningChip">Handbrake</span>
+				</div>
+				<div class="locoVerticalSliders">
+					<div class="locoVSlider">
+						<div class="locoVSliderValue" id="locoControlThrottleValue">0%</div>
+						<div class="locoVSliderTrack">
+							<input id="locoControlThrottleInput" type="range" min="0" max="100" step="1" aria-label="Throttle">
+						</div>
+						<div class="locoVSliderLabel" id="locoControlThrottleLabel">Throttle</div>
+					</div>
+					<div class="locoVSlider">
+						<div class="locoVSliderValue" id="locoControlIndependentBrakeValue">0%</div>
+						<div class="locoVSliderTrack">
+							<input id="locoControlIndependentBrakeInput" type="range" min="0" max="100" step="1" aria-label="Independent brake">
+						</div>
+						<div class="locoVSliderLabel" id="locoControlIndependentBrakeLabel">Ind. brake</div>
+					</div>
+					<div class="locoVSlider">
+						<div class="locoVSliderValue" id="locoControlTrainBrakeValue">0%</div>
+						<div class="locoVSliderTrack">
+							<input id="locoControlTrainBrakeInput" type="range" min="0" max="100" step="1" aria-label="Train brake">
+						</div>
+						<div class="locoVSliderLabel" id="locoControlTrainBrakeLabel">Train brake</div>
+					</div>
+				</div>
+				<div class="locoReverserSection">
+					<div class="locoSectionLabel" id="locoControlReverserLabel">Reverser</div>
+					<div class="locoReverserRow">
+						<button id="locoControlReverserReverseButton" type="button" class="locoReverserButton"><i class="fas fa-caret-left"></i></button>
+						<button id="locoControlReverserNeutralButton" type="button" class="locoReverserButton"><span id="locoControlNeutralLabel">Neutral</span></button>
+						<button id="locoControlReverserForwardButton" type="button" class="locoReverserButton"><i class="fas fa-caret-right"></i></button>
+					</div>
+				</div>
+				<div class="locoCouplingSection">
+					<div class="locoSectionLabel" id="locoControlCouplingLabel">Coupling</div>
+					<div class="locoCouplingRow">
+						<button id="locoControlCoupleButton" type="button" class="locoSmallButton">Couple</button>
+						<div class="locoUncoupleGroup">
+							<button id="locoControlUncoupleButton" type="button" class="locoSmallButton">Uncouple</button>
+							<select id="locoControlUncoupleSelect"></select>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
 	<div id="search">
 		<input id="searchInput" type="text" placeholder="Go to…" autocomplete="off">
 		<ul id="searchResults"></ul>
 	</div>
 	<div id="routeBanner"></div>
+	<div id="connectionStatus" class="connectionStatus" role="status"></div>
 	<div id="carSpeedTooltip"></div>
 	<div id="trackHoverTooltip"></div>
 	<script src="res/main.js"></script>

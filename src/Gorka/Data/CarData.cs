@@ -1,4 +1,5 @@
 using DV.LocoRestoration;
+using DV.RemoteControls;
 using DV.ThingTypes;
 using Newtonsoft.Json.Linq;
 using System;
@@ -169,6 +170,7 @@ namespace DvMod.Gorka
         public readonly float reverser;
         public readonly float throttle;
         public readonly float trainBrake;
+        public readonly bool engineOn;
 
         public ControllableLocoData(TrainCar trainCar)
         : base(
@@ -195,6 +197,7 @@ namespace DvMod.Gorka
             reverser = controller.GetReverserValue();
             throttle = controller.GetTargetThrottle();
             brakePipe = trainCar.brakeSystem.brakePipePressure;
+            engineOn = trainCar.GetComponent<RemoteControllerModule>()?.controlsOverrider?.EngineOnReader?.IsOn == true;
         }
 
         override public JObject ToJson()
@@ -211,6 +214,7 @@ namespace DvMod.Gorka
             carObj.Add("trainBrake", trainBrake);
             carObj.Add("throttle", throttle);
             carObj.Add("brakePipe", brakePipe);
+            carObj.Add("engineOn", engineOn);
             return carObj;
         }
     }

@@ -66,7 +66,27 @@ Check 'GET /junction returns junctions with occupancy flag' {
 }
 
 Check 'GET /dispatchers returns a list' {
-    $d = Get-Json '/dispatchers'
+    Get-Json '/dispatchers' | Out-Null
+    return $true
+}
+
+Check 'GET /drawings returns revision and items' {
+    $d = Get-Json '/drawings'
+    if ($null -eq $d.PSObject.Properties['revision']) { return 'revision missing' }
+    if ($null -eq $d.PSObject.Properties['items']) { return 'items missing' }
+    return $true
+}
+
+Check 'GET /signals returns signal data when available' {
+    $s = Get-Json '/signals'
+    $props = @($s.PSObject.Properties)
+    if ($props.Count -eq 0) {
+        Write-Host '       (signals disabled or DVSignals not installed, skipped)'
+        return $true
+    }
+    $first = $props[0].Value
+    if ($null -eq $first.PSObject.Properties['CurrentAspectId']) { return 'CurrentAspectId missing' }
+    if ($null -eq $first.PSObject.Properties['Position']) { return 'Position missing' }
     return $true
 }
 

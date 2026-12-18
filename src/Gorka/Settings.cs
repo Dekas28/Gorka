@@ -225,7 +225,7 @@ namespace DvMod.Gorka
 		canControlLocomotives = true,
 		canSeePlayerBlips = true,
 		canSeeLocomotives = true,
-		canControlSignals = false
+		canControlSignals = true
 	};
 
         public Permissions()
@@ -329,7 +329,7 @@ namespace DvMod.Gorka
 
     public class FeatureFlags
     {
-        public bool enableSignals = false;
+        public bool enableSignals = true;
 
         public void Draw()
         {

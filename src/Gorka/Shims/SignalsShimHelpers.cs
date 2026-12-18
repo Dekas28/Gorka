@@ -2,6 +2,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace DvMod.Gorka
 {
@@ -18,9 +19,13 @@ namespace DvMod.Gorka
 		public class MinimalSignalData
 		{
 			public string? Id { get; set; }
+			public string? Name { get; set; }
+			public string? Yard { get; set; }
 			public string? CurrentAspectId { get; set; }
 			public string? Mode { get; set; }
 			public string? Type { get; set; }
+			public string[]? Aspects { get; set; }
+			public double Rotation { get; set; }
 			public JToken[]? Position { get; set; }
 		}
 
@@ -125,8 +130,15 @@ namespace DvMod.Gorka
 				{
 					try
 					{
-						var signalObject = JObject.FromObject(signal.Value);
-						minimalData[signal.Key] = CreateMinimalSignal(signalObject);
+						if (signal.Value is IDictionary<string, object?> fastSignal)
+						{
+							minimalData[signal.Key] = CreateMinimalSignal(fastSignal);
+						}
+						else
+						{
+							var signalObject = JObject.FromObject(signal.Value);
+							minimalData[signal.Key] = CreateMinimalSignal(signalObject);
+						}
 					}
 					catch (Exception ex)
 					{
@@ -146,20 +158,110 @@ namespace DvMod.Gorka
 				return minimalData;
 			}
 
+			private static JToken[]? GetLatLonArray(double[]? position)
+			{
+				const double metersToDegrees = 360.0 / 40e6;
+				if (position == null || position.Length < 2)
+					return null;
+				try
+				{
+					double x = position[0];
+					double z = position[1];
+					var worldOffset = WorldMover.currentMove;
+					return new JToken[]
+					{
+						(z - worldOffset.z) * metersToDegrees,
+						(x - worldOffset.x) * metersToDegrees
+					};
+				}
+				catch
+				{
+					return null;
+				}
+			}
+
+			private static MinimalSignalData CreateMinimalSignal(IDictionary<string, object?> signal)
+			{
+				string? GetString(string key)
+				{
+					return signal.TryGetValue(key, out var value) && value != null
+						? value.ToString()
+						: null;
+				}
+
+				double GetDouble(string key)
+				{
+					if (signal.TryGetValue(key, out var value) && value != null)
+					{
+						try
+						{
+							return Convert.ToDouble(value, CultureInfo.InvariantCulture);
+						}
+						catch
+						{
+						}
+					}
+					return 0;
+				}
+
+				var aspects = signal.TryGetValue("Aspects", out var aspectsValue) && aspectsValue is string[] aspectArray
+					? aspectArray
+					: Array.Empty<string>();
+				var position = signal.TryGetValue("Position", out var positionValue) && positionValue is double[] rawPosition
+					? GetLatLonArray(rawPosition)
+					: null;
+
+				return new MinimalSignalData
+				{
+					Id = GetString("Id"),
+					Name = GetString("Name"),
+					Yard = GetString("Yard"),
+					CurrentAspectId = GetString("CurrentAspectId") ?? "OFF",
+					Mode = GetString("Mode") ?? string.Empty,
+					Position = position,
+					Type = GetString("Type") ?? string.Empty,
+					Aspects = aspects,
+					Rotation = GetDouble("Rotation"),
+				};
+			}
+
 			private static MinimalSignalData CreateMinimalSignal(JObject signalObject)
 			{
 				var currentAspect = GetNullableAsSignalAspect(signalObject)?.ToString() ?? "";
 				var mode = NormalizeToString(signalObject, "Mode", null)?.ToString() ?? string.Empty;
-				var position = GetLatLonArray(signalObject);
+				var position = SignalsShimHelpers.GetLatLonArray(signalObject);
 				var type = NormalizeToString(signalObject, "Type", null)?.ToString() ?? string.Empty;
+				var name = NormalizeToString(signalObject, "Name", null)?.ToString();
+				var yard = NormalizeToString(signalObject, "Yard", null)?.ToString();
+
+				double rotation = 0;
+				var rotationToken = signalObject["Rotation"];
+				if (rotationToken != null && rotationToken.Type != JTokenType.Null)
+				{
+					double.TryParse(rotationToken.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out rotation);
+				}
+
+				var aspects = new List<string>();
+				if (signalObject["Aspects"] is JArray aspectArray)
+				{
+					foreach (var token in aspectArray)
+					{
+						if (token != null && token.Type != JTokenType.Null)
+							aspects.Add(token.ToString());
+					}
+				}
 
 				return new MinimalSignalData
 				{
 					Id = signalObject["Id"]?.ToString(),
+					Name = name,
+					Yard = yard,
 					CurrentAspectId = currentAspect,
 					Mode = mode,
 					Position = position,
-					Type = type
+					Type = type,
+					Aspects = aspects.ToArray(),
+					Rotation = rotation
 				};
 			}
 		}

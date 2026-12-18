@@ -27,8 +27,8 @@ cars, junctions, routes, jobs, destination marks and train info.
   - `Server/` — `HttpServer`, `Session`, `AsyncSet`
   - `Shims/` — reflection bridge to DVSignals
   - `frontend/` — `index.html`, `main.js`, `style.css`, icons (embedded in DLL)
-- `src/Gorka.Signals/` — optional Signals assembly, loaded by reflection only
-  when the DVSignals mod is installed
+- `src/Gorka.Signals/` — optional Signals bridge assembly, built with the mod
+  and loaded by reflection only when the DVSignals mod (1.1.x) is installed
 - `src/build/`, `src/dist/` — build output (gitignored)
 - `src/package.ps1`, `src/Directory.Build.Targets` — packaging and deploy
 - `src/smoke-test.ps1` — HTTP smoke test against a running game
@@ -52,7 +52,9 @@ Notes:
 - `src/Directory.Build.props` is gitignored and must contain `DvInstallDir`
   pointing at the Derail Valley install.
 - SDK 8.0.404 here does not support `.slnx`; build the `.csproj` directly.
-- `Gorka.Signals` requires `Mods/DVSignals/Signals.API.dll` to compile.
+- `Gorka.Signals` uses reflection over DVSignals 1.1.x (`Signals.Game.dll` /
+  `Signals.Common.dll`) and compiles without DVSignals installed. The build
+  copies `Gorka.Signals.dll` to `build\` alongside `Gorka.dll`.
 - After changing frontend files, rebuild: assets are embedded resources.
 - Delete `*.cache` in the deploy folder after replacing the DLL.
 

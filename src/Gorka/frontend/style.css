@@ -203,23 +203,6 @@ body {
   z-index: 1;
 }
 
-#locoControlLocoId {
-  width: 4em;
-}
-#locoControlControls label {
-  display: inline-block;
-  width: 5em;
-}
-.locoControlButton {
-  font-size: 16pt;
-  cursor: pointer;
-}
-.locoControlButton:hover {
-  background-color: lightgray
-}
-.locoControlButton:active {
-  background-color: lightblue;
-}
 #jobsTab input {
 	float:left;
 	clear:left;
@@ -1494,4 +1477,909 @@ tr.humpCutSelectable:hover td {
 .humpRunLog-wrong {
 	color: #ff5d5d;
 	font-weight: 600;
+}
+
+/* -------------------- Theme variables -------------------- */
+:root {
+	--gorka-panel-bg: #f4f4f4;
+	--gorka-panel-card: #ffffff;
+	--gorka-panel-border: #c8cdd4;
+	--gorka-panel-text: #222222;
+	--gorka-panel-muted: #666666;
+	--gorka-panel-input: #ffffff;
+	--gorka-panel-accent: #3a7bd5;
+}
+body.theme-dark {
+	--gorka-panel-bg: #1b1e24;
+	--gorka-panel-card: #252a32;
+	--gorka-panel-border: #3c4450;
+	--gorka-panel-text: #e8ebf0;
+	--gorka-panel-muted: #a0a8b5;
+	--gorka-panel-input: #2c323b;
+	--gorka-panel-accent: #4c8ae6;
+}
+
+/* -------------------- Dark sidebar / tables -------------------- */
+body.theme-dark .leaflet-sidebar,
+body.theme-dark .leaflet-sidebar-content,
+body.theme-dark .leaflet-sidebar-pane {
+	background: #1b1e24;
+	color: #e8ebf0;
+}
+body.theme-dark .leaflet-sidebar-tabs,
+body.theme-dark .leaflet-sidebar-tabs > ul > li > a {
+	background: #1b1e24;
+	color: #cbd2de;
+	border-color: #343b46;
+}
+body.theme-dark .leaflet-sidebar-tabs > ul > li.active > a,
+body.theme-dark .leaflet-sidebar-tabs > ul > li > a:hover {
+	background: #2a3039;
+	color: #ffffff;
+}
+body.theme-dark .leaflet-sidebar-header {
+	background: #252a32;
+	color: #f1f3f7;
+	border-bottom-color: #3a424e;
+}
+body.theme-dark .leaflet-sidebar-close {
+	color: #dfe3ea;
+}
+body.theme-dark .leaflet-sidebar-pane table {
+	background: #20252d;
+	color: #e8ebf0;
+	border-color: #3a424e;
+	box-shadow: none;
+}
+body.theme-dark .leaflet-sidebar-pane table th {
+	background: #2a3039;
+	color: #f1f3f7;
+	border-color: #3a424e;
+}
+body.theme-dark .leaflet-sidebar-pane table td,
+body.theme-dark .leaflet-sidebar-pane table th {
+	border-color: #3a424e;
+}
+body.theme-dark .leaflet-sidebar-pane input,
+body.theme-dark .leaflet-sidebar-pane select,
+body.theme-dark .leaflet-sidebar-pane textarea {
+	background: #2c323b;
+	color: #e8ebf0;
+	border: 1px solid #4a5361;
+	border-radius: 3px;
+}
+body.theme-dark .leaflet-sidebar-pane input[type="checkbox"],
+body.theme-dark .leaflet-sidebar-pane input[type="radio"],
+body.theme-dark .leaflet-sidebar-pane input[type="range"],
+body.theme-dark .leaflet-sidebar-pane input[type="color"] {
+	border: initial;
+	background: initial;
+}
+body.theme-dark .leaflet-sidebar-pane button {
+	background: #2b323c;
+	color: #e8ebf0;
+	border-color: #4a5565;
+}
+body.theme-dark .leaflet-sidebar-pane button:hover:not(:disabled) {
+	background: #343d49;
+}
+body.theme-dark .leaflet-sidebar-pane button:disabled {
+	opacity: 0.5;
+}
+body.theme-dark .leaflet-sidebar .humpRunButton.humpRunActive {
+	background: #2ecc71;
+	border-color: #1f9d63;
+	color: #062b12;
+}
+body.theme-dark .leaflet-sidebar .humpRunButton.humpRunOwned,
+body.theme-dark .leaflet-sidebar .humpRunButton.humpRunOwned:disabled {
+	background: #4b5563;
+	border-color: #6b7280;
+	color: #e5e7eb;
+}
+body.theme-dark .leaflet-sidebar .humpPauseButton.humpPauseActive {
+	background: #ffbf47;
+	border-color: #d98c1f;
+	color: #3a2500;
+}
+body.theme-dark .leaflet-sidebar .humpModeButton.humpModeActive,
+body.theme-dark .leaflet-sidebar .humpActionButton.humpActionActive,
+body.theme-dark .leaflet-sidebar #humpPrepareButton.humpActionActive {
+	background: #3a7bd5;
+	border-color: #3a7bd5;
+	color: #ffffff;
+}
+body.theme-dark .leaflet-sidebar .humpAssignmentsToggle.humpToggleRunning {
+	background: #14532d;
+	border-color: #22c55e;
+	color: #bbf7d0;
+}
+body.theme-dark .leaflet-sidebar .humpAssignmentsToggle.humpTogglePaused {
+	background: #5a4300;
+	border-color: #f59e0b;
+	color: #fde68a;
+}
+body.theme-dark .leaflet-sidebar .jobList-acceptButton {
+	background: #3ddc97;
+	border-color: #1f9d63;
+	color: #062b12;
+}
+body.theme-dark #humpPrepareButton {
+	background: #3a3224;
+	border-color: #b7791f;
+	color: #ffe1a8;
+}
+.leaflet-sidebar-tabs > ul > li.routeShiftActive,
+.leaflet-sidebar-tabs > ul > li.routeShiftActive:hover,
+.leaflet-sidebar-tabs > ul > li.routeShiftActive > a,
+.leaflet-sidebar-tabs > ul > li.routeShiftActive:hover > a {
+	color: #ffffff;
+	background-color: #ff9f1c;
+}
+.leaflet-sidebar-tabs > ul > li.handbrakeActive,
+.leaflet-sidebar-tabs > ul > li.handbrakeActive:hover,
+.leaflet-sidebar-tabs > ul > li.handbrakeActive > a,
+.leaflet-sidebar-tabs > ul > li.handbrakeActive:hover > a {
+	color: #ffffff;
+	background-color: #e53935;
+}
+body.theme-dark .leaflet-sidebar-tabs > ul > li.routeShiftActive,
+body.theme-dark .leaflet-sidebar-tabs > ul > li.routeShiftActive:hover,
+body.theme-dark .leaflet-sidebar-tabs > ul > li.routeShiftActive > a,
+body.theme-dark .leaflet-sidebar-tabs > ul > li.routeShiftActive:hover > a {
+	color: #ffffff;
+	background-color: #ff9f1c;
+}
+body.theme-dark .leaflet-sidebar-tabs > ul > li.handbrakeActive,
+body.theme-dark .leaflet-sidebar-tabs > ul > li.handbrakeActive:hover,
+body.theme-dark .leaflet-sidebar-tabs > ul > li.handbrakeActive > a,
+body.theme-dark .leaflet-sidebar-tabs > ul > li.handbrakeActive:hover > a {
+	color: #ffffff;
+	background-color: #e53935;
+}
+body.theme-dark #search {
+	background: rgba(27, 30, 36, 0.85);
+}
+body.theme-dark #searchResults li {
+	color: #e8ebf0;
+}
+body.theme-dark .leaflet-control-zoom a,
+body.theme-dark .gin-control-zoom a {
+	background-color: #252a32;
+	color: #e8ebf0;
+	border-color: #3c4450;
+}
+body.theme-dark .kzpOverlay,
+body.theme-dark #kzpOverlay {
+	color: #eee;
+}
+
+/* Dark theme for dynamically created dialogs */
+body.theme-dark .humpSplitDialog {
+	background: #20252d;
+	color: #e8ebf0;
+	border-color: #46505e;
+}
+body.theme-dark .humpSplitHeader {
+	background: #29303a;
+	border-bottom-color: #46505e;
+	color: #f1f3f7;
+}
+body.theme-dark .humpSplitClose {
+	color: #e8ebf0;
+}
+body.theme-dark #humpSplitTable th,
+body.theme-dark #humpSplitTable td {
+	border-color: #4a5565;
+	color: #e8ebf0;
+}
+body.theme-dark #humpSplitTable th {
+	background: #2d3440;
+}
+body.theme-dark #humpSplitTable select,
+body.theme-dark .humpTransferMessage select,
+body.theme-dark .humpTransferMessage input {
+	background: #2c323b;
+	color: #e8ebf0;
+	border: 1px solid #4a5361;
+}
+body.theme-dark .humpSplitFooter {
+	background: #262d36;
+	border-top-color: #46505e;
+}
+body.theme-dark .humpSplitButton {
+	background: #2c3440;
+	color: #e8ebf0;
+	border-color: #566172;
+}
+body.theme-dark .humpSplitButton.humpSplitSave {
+	background: #3a7bd5;
+	border-color: #3a7bd5;
+	color: #ffffff;
+}
+
+/* -------------------- Connection indicator -------------------- */
+.connectionStatus {
+	position: fixed;
+	top: 12px;
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 5000;
+	display: none;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 16px;
+	border: 1px solid #ef4444;
+	border-radius: 6px;
+	background: rgba(127, 29, 29, 0.95);
+	color: #fff;
+	font-size: 13px;
+	font-weight: 600;
+	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+	pointer-events: none;
+}
+.connectionStatus.visible {
+	display: flex;
+}
+.connectionStatus::before {
+	content: '';
+	width: 12px;
+	height: 12px;
+	border: 2px solid rgba(255, 255, 255, 0.35);
+	border-top-color: #fff;
+	border-radius: 50%;
+	animation: connectionSpin 0.8s linear infinite;
+}
+@keyframes connectionSpin {
+	to { transform: rotate(360deg); }
+}
+
+/* -------------------- Loco control panel -------------------- */
+#locoControlTab {
+	padding: 10px;
+	box-sizing: border-box;
+}
+#locoControlContent {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	box-sizing: border-box;
+}
+#locoControlEmpty {
+	display: none;
+	padding: 14px 4px;
+	color: var(--gorka-panel-muted);
+	font-size: 12px;
+	text-align: center;
+}
+.locoSelectorRow {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-bottom: 10px;
+}
+.locoSelectorRow label {
+	flex: 0 0 auto;
+	font-size: 11px;
+	font-weight: 600;
+	white-space: nowrap;
+	color: var(--gorka-panel-muted);
+}
+.locoSelectorRow select {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+.locoGauges {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 8px;
+	margin-bottom: 8px;
+}
+.locoGauge {
+	min-width: 0;
+	overflow: hidden;
+	padding: 8px;
+	border: 1px solid var(--gorka-panel-border);
+	border-radius: 8px;
+	background: var(--gorka-panel-card);
+}
+.locoGaugeLabel {
+	min-height: 22px;
+	font-size: 9px;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.03em;
+	line-height: 1.15;
+	color: var(--gorka-panel-muted);
+	margin-bottom: 2px;
+	white-space: normal;
+}
+.locoGaugeValue {
+	display: flex;
+	align-items: baseline;
+	gap: 4px;
+	font-size: 26px;
+	font-weight: 800;
+	line-height: 1.1;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+	color: var(--gorka-panel-text);
+}
+.locoGaugeUnit {
+	font-size: 10px;
+	font-weight: 600;
+	color: var(--gorka-panel-muted);
+}
+.locoGaugeBar {
+	height: 5px;
+	margin-top: 6px;
+	border-radius: 3px;
+	background: rgba(128, 128, 128, 0.25);
+	overflow: hidden;
+}
+.locoGaugeFill {
+	height: 100%;
+	width: 0%;
+	border-radius: 3px;
+	transition: width 0.12s linear;
+}
+.locoGaugeSpeed .locoGaugeFill { background: #38bdf8; }
+.locoGaugePressure .locoGaugeFill { background: #3ddc97; }
+.locoStatusRow {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	margin-bottom: 8px;
+	min-height: 20px;
+}
+.locoChip {
+	display: inline-flex;
+	align-items: center;
+	padding: 2px 6px;
+	border: 1px solid var(--gorka-panel-border);
+	border-radius: 10px;
+	background: var(--gorka-panel-card);
+	color: var(--gorka-panel-text);
+	font-size: 10px;
+	font-weight: 700;
+	white-space: nowrap;
+}
+.locoChip:empty {
+	display: none;
+}
+.locoWarningChip {
+	display: none;
+	border-color: #ef4444;
+	background: rgba(239, 68, 68, 0.18);
+	color: #ef4444;
+}
+.locoWarningChip.visible {
+	display: inline-flex;
+}
+.locoQuickButtons {
+	display: grid;
+	grid-template-columns: 1fr 1.4fr 0.9fr;
+	gap: 4px;
+	margin-bottom: 10px;
+}
+.locoQuickButton {
+	padding: 7px 4px;
+	border: 1px solid var(--gorka-panel-border);
+	border-radius: 6px;
+	background: var(--gorka-panel-card);
+	color: var(--gorka-panel-text);
+	font-size: 11px;
+	font-weight: 700;
+	cursor: pointer;
+}
+.locoQuickButton:hover:not(:disabled) {
+	filter: brightness(1.08);
+}
+.locoQuickButton:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+.locoStopButton {
+	border-color: #d98c1f;
+	background: #ffbf47;
+	color: #3a2500;
+}
+.locoEmergencyButton {
+	border-color: #dc2626;
+	background: #ef4444;
+	color: #ffffff;
+}
+.locoSliders {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin-bottom: 10px;
+}
+.locoSliderRow {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+.locoSliderHeader {
+	display: flex;
+	justify-content: space-between;
+	align-items: baseline;
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--gorka-panel-text);
+}
+.locoSliderHeader output {
+	font-variant-numeric: tabular-nums;
+	color: var(--gorka-panel-muted);
+}
+.locoSliderRow input[type="range"] {
+	width: 100%;
+	margin: 0;
+	accent-color: var(--gorka-panel-accent);
+	cursor: pointer;
+}
+.locoReverserSection,
+.locoCouplingSection {
+	margin-bottom: 10px;
+}
+.locoSectionLabel {
+	margin-bottom: 4px;
+	font-size: 10px;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--gorka-panel-muted);
+}
+.locoReverserRow {
+	display: grid;
+	grid-template-columns: 1fr 0.85fr 1fr;
+	gap: 4px;
+}
+.locoReverserButton {
+	padding: 6px 4px;
+	border: 1px solid var(--gorka-panel-border);
+	border-radius: 6px;
+	background: var(--gorka-panel-card);
+	color: var(--gorka-panel-text);
+	font-size: 11px;
+	font-weight: 700;
+	cursor: pointer;
+}
+.locoReverserButton.locoReverserActive {
+	border-color: #3a7bd5;
+	background: #3a7bd5;
+	color: #ffffff;
+}
+.locoCouplingRow {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+.locoSmallButton {
+	padding: 5px 8px;
+	border: 1px solid var(--gorka-panel-border);
+	border-radius: 5px;
+	background: var(--gorka-panel-card);
+	color: var(--gorka-panel-text);
+	font-size: 11px;
+	font-weight: 600;
+	cursor: pointer;
+}
+.locoUncoupleGroup {
+	display: flex;
+	gap: 4px;
+	flex: 1 1 auto;
+}
+.locoUncoupleGroup select {
+	flex: 1 1 auto;
+	min-width: 3em;
+}
+
+/* -------------------- Drawing panel / overlay -------------------- */
+.drawPanel {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+.drawToolRow {
+	display: grid;
+	grid-template-columns: 1fr 1fr 1fr;
+	gap: 4px;
+}
+.drawToolButton {
+	padding: 6px 4px;
+	border: 1px solid var(--gorka-panel-border);
+	border-radius: 5px;
+	background: var(--gorka-panel-card);
+	color: var(--gorka-panel-text);
+	font-size: 11px;
+	font-weight: 700;
+	cursor: pointer;
+}
+.drawToolButton.drawToolActive {
+	border-color: var(--gorka-panel-accent);
+	background: var(--gorka-panel-accent);
+	color: #ffffff;
+}
+.drawOptionRow {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 12px;
+	color: var(--gorka-panel-text);
+}
+.drawOptionRow label {
+	flex: 0 0 50px;
+}
+.drawOptionRow input[type="color"] {
+	width: 42px;
+	height: 24px;
+	padding: 1px;
+	cursor: pointer;
+}
+.drawOptionRow input[type="range"] {
+	flex: 1 1 auto;
+	accent-color: var(--gorka-panel-accent);
+}
+#drawTextRow input {
+	width: 100%;
+	box-sizing: border-box;
+	padding: 5px 6px;
+}
+.drawHint {
+	font-size: 11px;
+	line-height: 1.35;
+	color: var(--gorka-panel-muted);
+}
+.drawFooter {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	font-size: 11px;
+	color: var(--gorka-panel-muted);
+}
+.drawClearButton {
+	padding: 4px 8px;
+	border: 1px solid #b91c1c;
+	border-radius: 4px;
+	background: transparent;
+	color: #dc2626;
+	font-size: 11px;
+	font-weight: 600;
+	cursor: pointer;
+}
+.drawClearButton:hover {
+	background: rgba(220, 38, 38, 0.12);
+}
+.drawOverlay {
+	position: fixed;
+	inset: 0;
+	z-index: 900;
+	display: none;
+	touch-action: none;
+	background: transparent;
+}
+.drawOverlay.drawOverlayActive {
+	display: block;
+}
+.drawOverlay.drawToolPen { cursor: crosshair; }
+.drawOverlay.drawToolText { cursor: text; }
+.drawOverlay.drawToolEraser { cursor: cell; }
+.mapDrawingTextIcon {
+	background: transparent !important;
+	border: none !important;
+	pointer-events: none;
+}
+.mapDrawingText {
+	display: inline-block;
+	pointer-events: none;
+	font-weight: 700;
+	white-space: nowrap;
+	text-shadow: -1px -1px 0 rgba(0,0,0,0.85), 1px -1px 0 rgba(0,0,0,0.85),
+		-1px 1px 0 rgba(0,0,0,0.85), 1px 1px 0 rgba(0,0,0,0.85);
+}
+
+/* -------------------- Floating loco window / draggable windows -------------------- */
+.locoWindow {
+	position: fixed;
+	left: 320px;
+	top: 280px;
+	z-index: 1201;
+	width: 170px;
+	max-width: calc(100vw - 20px);
+	display: none;
+	flex-direction: column;
+	background: rgba(18, 20, 24, 0.92);
+	border: 1px solid #3a7bd5;
+	border-radius: 6px;
+	box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+	color: #eee;
+	font-size: 11px;
+	--gorka-panel-card: rgba(255, 255, 255, 0.06);
+	--gorka-panel-border: rgba(255, 255, 255, 0.14);
+	--gorka-panel-text: #e8ebf0;
+	--gorka-panel-muted: #a0a8b5;
+	--gorka-panel-input: #20252d;
+	--gorka-panel-accent: #4c8ae6;
+}
+.locoWindowHeader {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 4px;
+	padding: 4px 6px 4px 8px;
+	border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+	font-size: 12px;
+	font-weight: 600;
+	color: #eee;
+	cursor: move;
+	user-select: none;
+	touch-action: none;
+}
+.locoWindowBody {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+	padding: 6px 8px 8px;
+}
+.locoWindow #locoControlContent {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+}
+.locoWindow .locoSelectorRow {
+	margin-bottom: 0;
+	gap: 4px;
+}
+.locoWindow .locoSelectorRow label {
+	font-size: 10px;
+}
+.locoWindow .locoSelectorRow select {
+	flex: 1 1 auto;
+	min-width: 0;
+	padding: 1px 2px;
+	font-size: 11px;
+	background: #20252d;
+	color: #e8ebf0;
+	border: 1px solid #4a5361;
+	border-radius: 4px;
+}
+.locoEngineButton {
+	width: 100%;
+	padding: 4px 5px;
+	border: 1px solid #4a5565;
+	border-radius: 5px;
+	background: #374151;
+	color: #e8ebf0;
+	font-size: 10px;
+	font-weight: 700;
+	cursor: pointer;
+}
+.locoEngineButton.locoEngineRunning {
+	border-color: #22c55e;
+	background: #14532d;
+	color: #bbf7d0;
+}
+.locoEngineButton:disabled {
+	opacity: 0.55;
+	cursor: default;
+}
+.locoWindow .locoGauges {
+	gap: 4px;
+	margin-bottom: 0;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+}
+.locoWindow .locoGauge {
+	padding: 4px 5px;
+	border-radius: 5px;
+	background: rgba(255, 255, 255, 0.06);
+	border-color: rgba(255, 255, 255, 0.14);
+}
+.locoWindow .locoGaugeLabel {
+	min-height: 0;
+	font-size: 8px;
+	line-height: 1.1;
+	letter-spacing: 0;
+	margin-bottom: 1px;
+}
+.locoWindow .locoGaugeValue {
+	font-size: 18px;
+	gap: 2px;
+}
+.locoWindow .locoGaugeUnit {
+	font-size: 8px;
+}
+.locoPressureRow {
+	display: flex;
+	align-items: stretch;
+	justify-content: space-between;
+	gap: 3px;
+	min-height: 40px;
+}
+.locoPressureRow .locoGaugeValue {
+	flex-direction: column;
+	align-items: flex-start;
+	justify-content: center;
+	gap: 0;
+	line-height: 1;
+}
+.locoPressureTrack {
+	position: relative;
+	flex: 0 0 8px;
+	width: 8px;
+	min-height: 38px;
+	border-radius: 4px;
+	background: rgba(128, 128, 128, 0.28);
+	overflow: hidden;
+}
+.locoPressureFill {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	height: 0%;
+	border-radius: 4px;
+	background: #3ddc97;
+	transition: height 0.12s linear;
+}
+.locoWindow .locoStatusRow {
+	min-height: 0;
+	margin-bottom: 0;
+	gap: 2px;
+}
+.locoWindow .locoChip {
+	padding: 1px 4px;
+	font-size: 8px;
+	background: rgba(255, 255, 255, 0.08);
+	border-color: rgba(255, 255, 255, 0.15);
+	color: #e8ebf0;
+}
+.locoVerticalSliders {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 2px;
+	align-items: end;
+	padding: 0;
+}
+.locoVSlider {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 2px;
+	min-width: 0;
+}
+.locoVSliderValue {
+	font-size: 10px;
+	font-weight: 700;
+	color: #e8ebf0;
+	font-variant-numeric: tabular-nums;
+}
+.locoVSliderTrack {
+	position: relative;
+	width: 26px;
+	height: 104px;
+}
+.locoVSliderTrack input[type="range"] {
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	width: 102px;
+	height: 20px;
+	margin: 0;
+	transform: translate(-50%, -50%) rotate(-90deg);
+	accent-color: #4c8ae6;
+	cursor: pointer;
+}
+.locoVSliderLabel {
+	min-height: 26px;
+	font-size: 9px;
+	font-weight: 600;
+	line-height: 1.1;
+	text-align: center;
+	color: #a0a8b5;
+}
+.locoWindow .locoReverserSection,
+.locoWindow .locoCouplingSection {
+	margin-bottom: 0;
+}
+.locoWindow .locoSectionLabel {
+	margin-bottom: 2px;
+	font-size: 8px;
+}
+.locoWindow .locoReverserRow {
+	grid-template-columns: 1fr 1fr 1fr;
+	gap: 2px;
+}
+.locoWindow .locoReverserButton {
+	padding: 4px 2px;
+	font-size: 10px;
+}
+.locoWindow .locoCouplingRow {
+	gap: 3px;
+}
+.locoWindow .locoSmallButton {
+	padding: 3px 5px;
+	font-size: 9px;
+}
+.locoWindow .locoUncoupleGroup {
+	gap: 2px;
+	min-width: 0;
+}
+.locoWindow .locoReverserButton,
+.locoWindow .locoSmallButton {
+	background: rgba(255, 255, 255, 0.07);
+	border-color: rgba(255, 255, 255, 0.16);
+	color: #e8ebf0;
+}
+.locoWindow .locoReverserButton.locoReverserActive {
+	background: #3a7bd5;
+	border-color: #3a7bd5;
+	color: #ffffff;
+}
+.locoWindow .locoUncoupleGroup select {
+	min-width: 0;
+	width: 38px;
+	padding: 1px 2px;
+	font-size: 10px;
+	background: #20252d;
+	color: #e8ebf0;
+	border: 1px solid #4a5361;
+	border-radius: 4px;
+}
+.locoWindow.dragging,
+.kzpOverlay.dragging,
+.windowDragging {
+	opacity: 0.97;
+}
+.kzpOverlayHeader {
+	cursor: move;
+	user-select: none;
+	touch-action: none;
+}
+.leaflet-sidebar-tabs > ul > li.locoWindowActive > a,
+body.theme-dark .leaflet-sidebar-tabs > ul > li.locoWindowActive > a {
+	background-color: #3a7bd5;
+	color: #ffffff;
+}
+body.theme-dark .leaflet-sidebar-pane .locoStopButton {
+	background: #ffbf47;
+	border-color: #d98c1f;
+	color: #3a2500;
+}
+body.theme-dark .leaflet-sidebar-pane .locoEmergencyButton {
+	background: #ef4444;
+	border-color: #dc2626;
+	color: #ffffff;
+}
+body.theme-dark .leaflet-sidebar-pane .drawClearButton {
+	background: transparent;
+	border-color: #b91c1c;
+	color: #f87171;
+}
+body.theme-dark .leaflet-sidebar-pane .humpLinkButton {
+	background: transparent;
+	border: none;
+	color: #6cb6ff;
+	text-decoration: underline;
+}
+body.theme-dark .leaflet-sidebar-pane .humpLinkButton:hover {
+	background: transparent;
+	color: #93c5fd;
+}
+body.theme-dark .leaflet-sidebar-pane .humpLinkButton.humpLinkClaim {
+	color: #fbbf24;
+}
+body.theme-dark .leaflet-sidebar-pane .humpCutRemove,
+body.theme-dark .leaflet-sidebar-pane .humpDestRemove,
+body.theme-dark .leaflet-sidebar-pane .humpMarksRemove,
+body.theme-dark .leaflet-sidebar-pane .destinationRemoveButton {
+	background: transparent;
+	border: none;
+	color: #f87171;
+}
+body.theme-dark .leaflet-sidebar-pane .humpAutoSplitButton {
+	background: transparent;
+	border: none;
+	color: #6cb6ff;
 }

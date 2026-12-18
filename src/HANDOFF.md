@@ -61,10 +61,12 @@ dotnet build Gorka\Gorka.csproj -c Release
   на новой машине, иначе сборка не найдёт игровые DLL.
 - Локальный SDK 8.0.404 **не понимает `.slnx`** (`MSB4068`), поэтому собирать
   нужно именно `.csproj`, а не `Gorka.slnx`.
-- `Gorka.Signals` собирается только если установлен мод DVSignals
-  (`Mods\DVSignals\Signals.API.dll`). В текущей установке его нет, поэтому
-  модуль сигналов не собирается; основной мод пишет предупреждение
-  `Signals mod not found or not enabled` и работает без сигналов.
+- `Gorka.Signals` собирается автоматически вместе с основным проектом (через
+  `ProjectReference`) и попадает в `build\` / `Mods\Gorka`. Мост использует
+  рефлексию по DVSignals 1.1.x (`Signals.Game.dll`, `Signals.Common.dll`) и не
+  требует `Signals.API.dll`. Если DVSignals не установлен или выключен,
+  основной мод пишет предупреждение `Signals mod not found or not enabled` и
+  работает без сигналов.
 
 ### Деплой вручную
 
@@ -176,9 +178,11 @@ Q:\My AI Project\DV-Gorka\
 
 ### `Shims/`
 
-- `SignalsShim.cs` — рефлексия: находит `DVSignals`, грузит
-  `Gorka.Signals.dll` из папки мода, вызывает `Bootstrap`.
-- `SignalsShimHelpers.cs` — обёртки над `Signals.API`.
+- `SignalsShim.cs` — рефлексия: находит `DVSignals` (`Signals.Game`),
+  грузит `Gorka.Signals.dll` из папки мода, вызывает `Bootstrap`.
+- `SignalsShimHelpers.cs` — проекция данных сигналов для фронтенда (`Id`,
+  `Name`, `Yard`, `Type`, `Mode`, `CurrentAspectId`, `Aspects`, `Rotation`,
+  `Position`). `Rotation` — угол наклона плашки вдоль пути в градусах.
 
 ## 5. HTTP API
 
@@ -323,8 +327,14 @@ Q:\My AI Project\DV-Gorka\
 - **Фронтенд встроен в DLL.** Правка `main.js` без пересборки ничего не даст.
 - **`Directory.Build.props` в `.gitignore`.** Легко потерять при клонировании.
 - **`.slnx` не поддерживается SDK 8.0.404.** Собирайте `.csproj`.
-- **Signals.** Без установленного DVSignals модуль `Gorka.Signals` не
-  собирается и не загружается; это ожидаемо.
+- **Signals.** `Gorka.Signals` собирается всегда, но при отсутствии
+  DVSignals 1.1.x не инициализируется; это ожидаемо. `enableSignals` теперь
+  по умолчанию `true`; миграция настроек версии 2 включает флаг у старых
+  конфигураций, версия 3 включает право `canControlSignals` у существующих
+  профилей прав (как остальные права управления). Поддерживаются пакеты
+  сигналов DVSignals и RuSignals (аспекты `STOP`, `CAUTION`,
+  `CAUTION_FLASHING`, `DIVERGING_CAUTION`, `DIVERGING_OPEN`, `OPEN`,
+  `SHUNTING_OPEN`, `INVITATION`, `DARK`).
 - **`Settings.xml`** хранится в папке мода и содержит порт и права. При
   смене порта правьте его или удаляйте файл.
 - **`*.cache`** в папке мода нужно удалять после замены DLL.

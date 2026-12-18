@@ -8,8 +8,9 @@ namespace DvMod.Gorka.Signals
 	{
 		private static SignalsBridge? _bridge;
 
-		// Expose methods for the main mod to interact with signals without needing to reference SignalsAPI directly.
-		public static Dictionary<string, object>? GetAllSignals() => _bridge?.GetAllSignals();
+		// Expose methods for the main mod to interact with signals without needing to reference DVSignals directly.
+		public static Dictionary<string, SignalSnapshot>? GetAllSignals(double worldX, double worldZ) => _bridge?.GetAllSignals(worldX, worldZ);
+		public static Dictionary<string, SignalSnapshot>? GetSignals(string[] signalKeys, double worldX, double worldZ) => _bridge?.GetSignals(signalKeys, worldX, worldZ);
 		public static string? GetSignalAspect(string signalId) => _bridge?.GetSignalAspect(signalId);
 		public static bool SetSignalAspect(string signalId, string aspect) => _bridge?.SetSignalAspect(signalId, aspect) ?? false;
 		public static bool SetSignalMode(string signalId, string mode) => _bridge?.SetSignalMode(signalId, mode) ?? false;

@@ -7,6 +7,7 @@ using JobsManager = DV.Logic.Job.JobsManager;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -204,6 +205,9 @@ namespace DvMod.Gorka
 #endif
 				await HandleDestinationRequest(context).ConfigureAwait(false);
 				break;
+			case "drawings":
+				await HandleDrawingsRequest(context).ConfigureAwait(false);
+				break;
 			case "updates":
 #if DEBUG
 				Main.Log("/updates endpoint hit");
@@ -214,9 +218,19 @@ namespace DvMod.Gorka
 #if DEBUG
 				Main.Log("/signals endpoint hit");
 #endif
-				string signalsJson = Main.settings.featureFlags.enableSignals
-					? await Updater.RunOnMainThread(() => JsonConvert.SerializeObject(SignalsShim.GetAllSignalsData())).ConfigureAwait(false)
-					: JsonConvert.SerializeObject(new JObject());
+				string signalsJson;
+				if (Main.settings.featureFlags.enableSignals)
+				{
+					// Build the snapshot on the main thread, but serialize the plain
+					// data object on this HTTP thread so large JSON payloads do not
+					// stall the game.
+					var signalsData = await Updater.RunOnMainThread(() => SignalsShim.GetAllSignalsData()).ConfigureAwait(false);
+					signalsJson = JsonConvert.SerializeObject(signalsData);
+				}
+				else
+				{
+					signalsJson = JsonConvert.SerializeObject(new JObject());
+				}
 				Render200(context, ContentTypes.Json, signalsJson);
 				break;
 			case "signal":
@@ -889,6 +903,64 @@ namespace DvMod.Gorka
 			RenderEmpty(context, 204);
 		}
 
+		private static async Task HandleDrawingsRequest(HttpListenerContext context)
+		{
+			var request = context.Request;
+			var username = context.User?.Identity?.Name ?? string.Empty;
+			if (request.HttpMethod == "GET")
+			{
+				Render200(context, Drawings.GetStateJson());
+				return;
+			}
+			if (request.HttpMethod != "POST")
+			{
+				RenderEmpty(context, 405);
+				return;
+			}
+
+			string action = request.Url.Segments.Length >= 3
+				? request.Url.Segments[2].TrimEnd('/')
+				: string.Empty;
+			string? body = await ReadDestinationBodyAsync(request).ConfigureAwait(false);
+			JObject payload = new JObject();
+			if (!string.IsNullOrEmpty(body))
+			{
+				try
+				{
+					payload = JObject.Parse(body!);
+				}
+				catch
+				{
+					RenderEmpty(context, 400);
+					return;
+				}
+			}
+
+			(bool Ok, string? Error) result;
+			switch (action)
+			{
+			case "add":
+				result = Drawings.Add(payload, username);
+				break;
+			case "delete":
+				result = Drawings.Delete(payload["id"]?.Value<string>() ?? string.Empty, username);
+				break;
+			case "clear":
+				result = Drawings.Clear(payload["scope"]?.Value<string>() ?? "all", username);
+				break;
+			default:
+				RenderEmpty(context, 404);
+				return;
+			}
+			if (!result.Ok)
+			{
+				context.Response.StatusCode = 400;
+				Render200(context, new JObject(new JProperty("error", result.Error ?? Loc.T("Не удалось выполнить действие с рисунком.", "Failed to update the drawing."))));
+				return;
+			}
+			Render200(context, Drawings.GetStateJson());
+		}
+
 		private static async Task HandleDestinationRequest(HttpListenerContext context)
 		{
 			var request = context.Request;
@@ -1151,7 +1223,7 @@ namespace DvMod.Gorka
 				return (403, "job validator is disabled");
 
 			if (!job.ValidateJobFinished())
-				return (409, "job is not finished");
+				return (409, "job is not finished: " + DescribeUnfinishedJob(job));
 
 			var player = PlayerManager.PlayerTransform;
 			var validators = UnityEngine.Object.FindObjectsOfType<JobValidator>()
@@ -1184,6 +1256,85 @@ namespace DvMod.Gorka
 				return (409, "job was not accepted by the validator");
 
 			return (200, null);
+		}
+
+		/// <summary>Builds a short human-readable reason why the job cannot be completed yet.</summary>
+		private static string DescribeUnfinishedJob(DV.Logic.Job.Job job)
+		{
+			var parts = new List<string>();
+			try
+			{
+				foreach (var task in job.tasks)
+					CollectUnfinishedTask(task, parts, 0);
+			}
+			catch (Exception e)
+			{
+				Main.DebugLog($"Job completion reason failed: {e.Message}");
+			}
+			if (parts.Count == 0)
+				return Loc.T("заказ ещё не выполнен", "job is not finished");
+			var shown = parts.Take(3).ToList();
+			string text = string.Join("; ", shown);
+			if (parts.Count > shown.Count)
+				text += Loc.T($" (и ещё {parts.Count - shown.Count})", $" (and {parts.Count - shown.Count} more)");
+			return text;
+		}
+
+		private static void CollectUnfinishedTask(DV.Logic.Job.Task? task, List<string> parts, int depth)
+		{
+			if (task == null || depth > 8)
+				return;
+			DV.Logic.Job.TaskData? data;
+			try
+			{
+				data = task.GetTaskData();
+			}
+			catch
+			{
+				return;
+			}
+			if (data == null)
+				return;
+			if (data.nestedTasks != null && data.nestedTasks.Count > 0)
+			{
+				foreach (var nested in data.nestedTasks)
+					CollectUnfinishedTask(nested, parts, depth + 1);
+				return;
+			}
+			if (data.state == DV.Logic.Job.TaskState.Done)
+				return;
+
+			string cars = data.cars != null && data.cars.Count > 0
+				? string.Join(", ", data.cars.Select(car => car.ID).Take(6))
+					+ (data.cars.Count > 6 ? "…" : string.Empty)
+				: Loc.T("вагоны не указаны", "cars not specified");
+			string from = data.startTrack?.ID?.FullDisplayID ?? "?";
+			string to = data.destinationTrack?.ID?.FullDisplayID ?? "?";
+			string reason;
+			if (data.type == DV.Logic.Job.TaskType.Transport)
+			{
+				reason = Loc.T($"доставить вагоны {cars}: {from} → {to}", $"deliver cars {cars}: {from} → {to}");
+				if (data.couplingRequiredAndNotDone)
+					reason += Loc.T(" (нужно сцепить вагоны)", " (coupling required)");
+				if (data.anyHandbrakeRequiredAndNotDone)
+					reason += Loc.T(" (нужен ручной тормоз)", " (handbrake required)");
+			}
+			else if (data.type == DV.Logic.Job.TaskType.Warehouse)
+			{
+				string operation = data.warehouseTaskType == DV.Logic.Job.WarehouseTaskType.Loading
+					? Loc.T("погрузить", "load")
+					: data.warehouseTaskType == DV.Logic.Job.WarehouseTaskType.Unloading
+						? Loc.T("выгрузить", "unload")
+						: Loc.T("обработать", "process");
+				reason = Loc.T($"{operation} вагоны {cars}", $"{operation} cars {cars}");
+			}
+			else
+			{
+				reason = Loc.T($"не завершён этап {data.type}", $"unfinished {data.type} step");
+			}
+			if (data.state == DV.Logic.Job.TaskState.Failed)
+				reason += Loc.T(" (этап провален)", " (step failed)");
+			parts.Add(reason);
 		}
 
 		public static void HandleTrainsetRequest(HttpListenerContext context)

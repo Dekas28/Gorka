@@ -9,8 +9,8 @@
 		<Product>Gorka</Product>
 		<Company>Dekas</Company>
 		<Authors>Dekas</Authors>
-		<Version>0.1.13</Version>
-		<InformationalVersion>0.1.13</InformationalVersion>
+		<Version>0.2.0</Version>
+		<InformationalVersion>0.2.0</InformationalVersion>
 	</PropertyGroup>
 
 	<ItemGroup>
@@ -39,6 +39,10 @@
 		<Reference Include="UnityEngine.CoreModule" />
 		<Reference Include="UnityEngine.IMGUIModule" />
 		<PackageReference Include="UnityModManager" Version="0.27.2" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\Gorka.Signals\Gorka.Signals.csproj" ReferenceOutputAssembly="false" />
 	</ItemGroup>
 
 	<ItemGroup>

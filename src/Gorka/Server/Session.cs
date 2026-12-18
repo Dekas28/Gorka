@@ -13,7 +13,7 @@ namespace DvMod.Gorka
         private static readonly TimeSpan SessionTimeout = TimeSpan.FromMinutes(5);
         private static readonly object allSesssionsLock = new object();
         private static readonly Dictionary<string, Session> allSessions = new Dictionary<string, Session>();
-        private static readonly HashSet<string> BaseTags = new HashSet<string>() { "cars", "jobs", "junctions", "player", "signals", "hump", "humpExtra", "routeFlash" };
+        private static readonly HashSet<string> BaseTags = new HashSet<string>() { "cars", "jobs", "junctions", "player", "signals", "hump", "humpExtra", "routeFlash", "drawings" };
 
         public static event Action<string>? OnSessionStarted;
         public static event Action<string>? OnSessionEnded;
@@ -24,6 +24,7 @@ namespace DvMod.Gorka
             public readonly AsyncSet<string> pendingTags = new AsyncSet<string>();
             public readonly Stopwatch timeSinceLastFetch = new Stopwatch();
             public int junctionRevision;
+            public long signalRevision = -1;
 
             public Session(string username)
             {
@@ -144,7 +145,7 @@ namespace DvMod.Gorka
             return JObject.FromObject(CarData.GetTrainsetData(int.Parse(trainsetId)));
         }
 
-        private static JToken? GetUpdateForSplitTag(string tag)
+        private static object? GetUpdateForSplitTag(string tag)
         {
             var index = tag.IndexOf('-');
             var tagType = tag.Substring(0, index);
@@ -157,7 +158,7 @@ namespace DvMod.Gorka
             };
         }
 
-        private static JToken? GetUpdateForTag(string tag)
+        private static object? GetUpdateForTag(string tag)
         {
             return tag switch
             {
@@ -167,10 +168,11 @@ namespace DvMod.Gorka
                 "junctions" => Junctions.GetJunctionStateJson(),
                 "player" => PlayerData.GetPlayerData(),
                 "playerNull" => new JObject(),
-                "signals" => Main.settings.featureFlags.enableSignals ? SignalsShim.GetAllSignalsData() : new JObject(),
+                "signals" => Main.settings.featureFlags.enableSignals ? SignalsShim.GetAllSignalsData() : new JObject(), // legacy fallback; GetUpdates handles signals via GetSignalsUpdate
                 "hump" => HumpYard.Main.GetStateJson(),
                 "humpExtra" => HumpYard.Extra.GetStateJson(),
                 "routeFlash" => RouteFlash.GetState(),
+                "drawings" => Drawings.GetStateJson(),
                 _ when tag.Contains('-') => GetUpdateForSplitTag(tag),
                 _ => throw new NotImplementedException($"Unexpected update tag {tag}"),
             };
@@ -201,30 +203,63 @@ namespace DvMod.Gorka
             }
         }
 
+        private static long GetSignalRevision(string sessionId)
+        {
+            lock (allSesssionsLock)
+                return allSessions.TryGetValue(sessionId, out var session) ? session.signalRevision : -1;
+        }
+
+        private static void SetSignalRevision(string sessionId, long revision)
+        {
+            lock (allSesssionsLock)
+            {
+                if (allSessions.TryGetValue(sessionId, out var session))
+                    session.signalRevision = revision;
+            }
+        }
+
         public static async Task<string> GetUpdates(string username, string sessionId)
         {
             Touch(username);
             var tags = await GetTags(username, sessionId).ConfigureAwait(false);
             // All data getters below touch Unity objects, so they must run on the main thread.
-            return await Updater.RunOnMainThread(() =>
+            var updates = await Updater.RunOnMainThread(() =>
             {
                 int sinceRevision = GetJunctionRevision(sessionId);
                 int nextRevision = sinceRevision;
-                var updates = new Dictionary<string, JToken?>();
+                long signalSinceRevision = GetSignalRevision(sessionId);
+                long nextSignalRevision = signalSinceRevision;
+                var result = new Dictionary<string, object?>();
                 foreach (var tag in tags)
                 {
                     string frontendTag = GetFrontendTagName(tag);
                     if (frontendTag == "junctions")
-                        updates[frontendTag] = Junctions.GetJunctionStateDelta(sinceRevision, out nextRevision);
+                    {
+                        result[frontendTag] = Junctions.GetJunctionStateDelta(sinceRevision, out nextRevision);
+                    }
+                    else if (frontendTag == "signals")
+                    {
+                        if (Main.settings.featureFlags.enableSignals)
+                        {
+                            result[frontendTag] = SignalsShim.GetSignalsUpdate(signalSinceRevision, out nextSignalRevision);
+                        }
+                        else
+                        {
+                            result[frontendTag] = new JObject();
+                            nextSignalRevision = signalSinceRevision;
+                        }
+                    }
                     else
-                        updates[frontendTag] = GetUpdateForTag(tag);
+                    {
+                        result[frontendTag] = GetUpdateForTag(tag);
+                    }
                 }
 
                 // The hump state needs the requesting dispatcher to work out
                 // whether this client owns the run.
                 foreach (var humpKey in new[] { "hump", "humpExtra" })
                 {
-                    if (updates.TryGetValue(humpKey, out var value) && value is JObject state)
+                    if (result.TryGetValue(humpKey, out var value) && value is JObject state)
                     {
                         var engine = humpKey == "hump" ? HumpYard.Main : HumpYard.Extra;
                         engine.AddUserState(state, username);
@@ -232,8 +267,12 @@ namespace DvMod.Gorka
                 }
 
                 SetJunctionRevision(sessionId, nextRevision);
-                return JsonConvert.SerializeObject(updates);
+                SetSignalRevision(sessionId, nextSignalRevision);
+                return result;
             }).ConfigureAwait(false);
+
+            // Serialize outside the main thread: updates are detached snapshots.
+            return JsonConvert.SerializeObject(updates);
         }
 
         private static readonly Dictionary<string, DateTime> lastSeen = new Dictionary<string, DateTime>(StringComparer.Ordinal);

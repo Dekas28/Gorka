@@ -40,6 +40,8 @@ namespace DvMod.Gorka
                 {
                     control.ControlUpdated += _ => MarkCarAsDirty(trainCar);
                 }
+                if (overrider.EngineOnReader != null)
+                    overrider.EngineOnReader.StateChanged += _ => MarkCarAsDirty(trainCar);
             }
         }
 

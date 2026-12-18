@@ -21,6 +21,7 @@ namespace DvMod.Gorka
             StartCoroutine(CheckTrainsetsCoro());
             StartCoroutine(DeferredEventsCoro());
             StartCoroutine(HumpTickCoro());
+            StartCoroutine(LocoControlCoro());
             StartCoroutine(JunctionSafetyCoro());
         }
 
@@ -102,6 +103,15 @@ namespace DvMod.Gorka
                 HumpYard.Main.Tick();
                 HumpYard.Extra.Tick();
                 yield return WaitFor.Seconds(0.05f);
+            }
+        }
+
+        private IEnumerator LocoControlCoro()
+        {
+            while (true)
+            {
+                LocoControl.Tick();
+                yield return WaitFor.Seconds(0.1f);
             }
         }
 

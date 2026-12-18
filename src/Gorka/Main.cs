@@ -48,22 +48,65 @@ namespace DvMod.Gorka
         /// </summary>
         private static void MigrateSettings(UnityModManager.ModEntry modEntry)
         {
-            if (settings.settingsRevision >= 1)
+            if (settings.settingsRevision >= 3)
                 return;
 
-            // 0.1.12: the switch occupancy gap dropped from 2.5 m to 1.0 m so a
-            // switch can be thrown right after the previous cut clears. Only
-            // touch the value if it still has the old default.
-            if (Math.Abs(settings.junctionSafeGap - 2.5f) < 0.01f)
-                settings.junctionSafeGap = 1.0f;
-            settings.settingsRevision = 1;
+            bool changed = false;
 
-            try
+            if (settings.settingsRevision < 1)
             {
-                settings.Save(modEntry);
+                // 0.1.12: the switch occupancy gap dropped from 2.5 m to 1.0 m so a
+                // switch can be thrown right after the previous cut clears. Only
+                // touch the value if it still has the old default.
+                if (Math.Abs(settings.junctionSafeGap - 2.5f) < 0.01f)
+                    settings.junctionSafeGap = 1.0f;
+                settings.settingsRevision = 1;
+                changed = true;
             }
-            catch
+
+            if (settings.settingsRevision < 2)
             {
+                // 0.1.14: signal integration works with DVSignals 1.1.x; enable
+                // the feature flag for existing settings files that predate it.
+                if (!settings.featureFlags.enableSignals)
+                {
+                    settings.featureFlags.enableSignals = true;
+                    changed = true;
+                }
+                settings.settingsRevision = 2;
+                changed = true;
+            }
+
+            if (settings.settingsRevision < 3)
+            {
+                // 0.1.14: signal control is available again; enable it for
+                // existing permission profiles, consistent with other controls.
+                if (!settings.permissions.defaultPermissions.canControlSignals)
+                {
+                    settings.permissions.defaultPermissions.canControlSignals = true;
+                    changed = true;
+                }
+                foreach (var player in settings.permissions.permissions)
+                {
+                    if (player != null && !player.canControlSignals)
+                    {
+                        player.canControlSignals = true;
+                        changed = true;
+                    }
+                }
+                settings.settingsRevision = 3;
+                changed = true;
+            }
+
+            if (changed)
+            {
+                try
+                {
+                    settings.Save(modEntry);
+                }
+                catch
+                {
+                }
             }
         }
 
@@ -136,6 +179,7 @@ namespace DvMod.Gorka
             // Start() is only called once WorldStreamingInit.IsLoaded is true
             Junctions.ResetLiveJunctions();
             JunctionSafety.Reset();
+            Drawings.Reset();
             HttpServer.Create();
             Updater.Create();
             CarUpdater.Start();
@@ -146,6 +190,7 @@ namespace DvMod.Gorka
         {
             HumpYard.Reset();
             JunctionSafety.Reset();
+            Drawings.Reset();
             Junctions.ResetLiveJunctions();
             CarUpdater.Stop();
             Updater.Destroy();

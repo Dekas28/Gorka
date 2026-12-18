@@ -2,8 +2,8 @@
     "Releases":  [
                      {
                          "Id":  "Gorka",
-                         "Version":  "0.1.13",
-                         "DownloadUrl":  "https://github.com/Dekas28/Gorka/releases/download/v0.1.13/Gorka.zip"
+                         "Version":  "0.2.0",
+                         "DownloadUrl":  "https://github.com/Dekas28/Gorka/releases/download/v0.2.0/Gorka.zip"
                      }
                  ]
 }
